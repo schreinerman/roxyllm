@@ -132,7 +132,13 @@ sca:
   # run the job at all ("exec: sh not found", Task #0022); the trivy
   # image is proven on this runner (iac-scan). --ignore-unfixed gates on
   # actionable (fixable) findings only - documented suppression reason.
-  image: aquasec/trivy:0.57.0
+  # The trivy image's ENTRYPOINT is the trivy binary: the entrypoint must
+  # be cleared, otherwise the executor's "sh -c ..." reaches trivy as an
+  # argument ("unknown command sh", pipeline #1414, Task #0022). iac-scan
+  # uses the same image with entrypoint: [""] successfully.
+  image:
+    name: aquasec/trivy:0.57.0
+    entrypoint: [""]
   script:
     - trivy sbom bom.cdx.json --scanners vuln --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed
 
