@@ -136,8 +136,12 @@ sca:
   # be cleared, otherwise the executor's "sh -c ..." reaches trivy as an
   # argument ("unknown command sh", pipeline #1414, Task #0022). iac-scan
   # uses the same image with entrypoint: [""] successfully.
+  # 0.77.0 (not 0.57.0): cdxgen:latest emits CycloneDX evidence.identity
+  # as an array, which trivy <= 0.57 cannot decode ("CycloneDX decode
+  # error", pipeline #1415, Task #0022). 0.77.0 parses the real CI SBOM
+  # artifact cleanly (verified locally, 0 findings).
   image:
-    name: aquasec/trivy:0.57.0
+    name: aquasec/trivy:0.77.0
     entrypoint: [""]
   script:
     - trivy sbom bom.cdx.json --scanners vuln --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed
