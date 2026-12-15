@@ -1,0 +1,343 @@
+# Betriebshandbuch - llmproxy
+
+| Version | Datum | Autor |
+|---|---|---|
+| 0.1 (llmproxy 0.1.0) | 2026-12-12 | RoxyLLM project (MAInu agent, Task #0008) |
+
+## 1 Einleitung und Zweck
+
+**llmproxy** ist ein einzelner Proxy-Endpunkt vor heterogenen LLM-Providern
+(oMLX, ollama, mtplx, vmlx, llama.cpp, lm-studio, vllm, ...). Der Proxy:
+
+- authentifiziert Clients mit eigenen Proxy-Schlüsseln (Proxy Authentication Keys),
+- bildet jeden Schlüssel auf ein Konto (Account) mit einem ausgewählten
+  Provider-/Modell-Set ab,
+- leitet Anfragen mit den registrierten Provider-Zugangsdaten weiter — der
+  Client-Schlüssel wird **nie** weitergereicht,
+- exportiert gebrauchsfertige `openconfig.json`-Client-Konfigurationen im
+  opencode-Config-Format (authentifizierter Download).
+
+Die Verwaltungs-Oberfläche ist API/CLI-basiert — kein GUI (Out of Scope der
+Anforderungen). Zielgruppe: der Projektbetreiber (betreibt den Proxy) und
+Proxy-Clients (Menschen und KI-Agenten, z. B. opencode). llmproxy selbst
+macht **keine** Inferenz und hostet keine Modelle.
+
+Dieses Handbuch beschreibt Installation, Konfiguration, Betrieb,
+Überwachung, Sicherung, Wartung, Sicherheit und Fehlerbehebung.
+
+## 2 Systemuebersicht
+
+```mermaid
+flowchart LR
+  Client["Proxy-Client (opencode, Agents)"] -->|"Proxy-Key (Bearer)"| Proxy["llmproxy (FastAPI, src/llmproxy/proxy/)"]
+  Proxy -->|"weitergeleitete Requests mit Provider-Credentials"| Providers["LLM-Provider (oMLX, ollama, mtplx, vmlx, llama.cpp, lm-studio, vllm, ...)"]
+  subgraph LP["llmproxy (src/llmproxy/)"]
+    Proxy
+    CLI["CLI (src/llmproxy/__main__.py)"] --> PV["Provider-Registry (src/llmproxy/providers/)"]
+    DISC["Model-Discovery (src/llmproxy/discovery/)"] --> PV
+    PV --> ST["Storage (src/llmproxy/storage/)"]
+    DISC --> ST
+  end
+  ST --> CFG[("config.json: Provider, Modelle, Konten, Proxy-Key-Hashes")]
+  ST --> SEC[("secrets.json: Provider-Credentials (0600)")]
+```
+
+Bausteine (echte Modulnamen):
+
+| Baustein | Verantwortung |
+|---|---|
+| llmproxy CLI (`src/llmproxy/__main__.py`) | Kommandozeilen-Verwaltung: `provider`, `model`, `account`, `key`, `serve` |
+| llmproxy.storage (`src/llmproxy/storage/`) | Datenmodelle (pydantic) + ConfigStore (`config.json`) und SecretsStore (`secrets.json`); atomare JSON-Writes |
+| Provider-Registry (`src/llmproxy/providers/`) | Provider registrieren/entfernen; erweiterbare Adapter (oMLX, ollama, mtplx, vmlx, llama.cpp, lm-studio, vllm) |
+| Model-Discovery (`src/llmproxy/discovery/`) | Modelle pro Provider scannen; Parameter auto-erkennen oder manuell setzen |
+| Proxy-Server (`src/llmproxy/proxy/`) | HTTP-Oberfläche (FastAPI): Auth, Account-Scoping, Forwarding, openconfig-Export |
+| Web-Schnittstelle (`src/llmproxy/proxy/webserver.py`) | Eigener Port für Operatoren (Task #0016): Web-UI (`/`, `/ui`, `/webui`), Management-API `/api/v1/*`, `/health`, openconfig-Download (baseURL zeigt auf den Proxy-Port) |
+
+HTTP-Endpunkte (Vertrag: `project/openapi/llmproxy.yaml`). Task #0016:
+Der **Proxy** (Client-Endpunkte, `WS /bridge`) lauscht auf
+`--port` (Standard `8000`), die **Web-Schnittstelle** (Bedien-Endpunkte)
+auf `--web-port` (Standard `80`) — beide Server in einem Prozess. Bei
+gleichen Ports läuft EIN Server mit voller Oberfläche; die Web-UI ist
+dann zusätzlich unter `/webui` erreichbar (Shared-Port-Modus, z. B. Docker
+Image und Web-Preview):
+
+| Endpunkt | Port | Auth | Zweck |
+|---|---|---|---|
+| `GET /health` | beide | keine | Liveness-Probe (`{"status": "ok"}`) |
+| `GET /v1/models` | Proxy | Proxy-Key | account-skopierte Modellliste |
+| `POST /v1/chat/completions` | Proxy | Proxy-Key | Chat-Completion zum Provider weiterleiten |
+| `GET /openconfig.json` | beide | Proxy-Key | Client-Export im opencode-Format (Web-Kopie: baseURL = Proxy-Port) |
+| `GET /`, `GET /ui`, `GET /webui` | Web | keine | Web-UI-Shell (statische Seite, keine Daten) |
+| `/api/v1/*` | Web | Management-Token | Konfiguration (Provider, Modelle, Konten, Keys, Bridges) |
+
+## 3 Systemvoraussetzungen
+
+| Komponente | Anforderung |
+|---|---|
+| Betriebssystem | macOS, Linux oder Windows (WSL / Ubuntu 24.04) — alle Skripte sind cross-platform |
+| Python | 3.11 oder neuer (entwickelt und getestet auf 3.13) |
+| Paketverwaltung | pip within venv; Installation nur über `install.sh` (Hard Rule #5) |
+| Laufzeitumgebung | Virtuelles Python-Umwelt `.venv` (wird von `install.sh` angelegt) |
+| Netzwerk | Zugriff auf die registrierten LLM-Provider (HTTP/HTTPS) |
+| Port | Proxy-Standard `8000` (`--port`), Web-Schnittstelle-Standard `80` (`--web-port`, Task #0016); Standard-Bind nur `127.0.0.1` (Loopback). Port 80 ohne Root-Rechte nicht bindbar — dann `--web-port <frei>` wählen. Gleiche Ports = Shared-Port-Modus (ein Server, Web-UI zusätzlich unter `/webui`) |
+| Hardware | Minimal — llmproxy betreibt keine Inferenz; keine GPU erforderlich |
+| Persistenter Speicher | Datenverzeichnis für `config.json` + `secrets.json` (Standard `~/.llmproxy`) |
+
+Runtime-Abhängigkeiten (exakt gepinnt in `requirements.txt`): pydantic==2.14.4,
+httpx==0.29.0, fastapi==0.168.0, uvicorn==0.56.0.
+
+## 4 Installation und Deployment
+
+Installation (einzig erlaubter Weg, idempotent, wiederholt ausführbar):
+
+```bash
+cd project
+bash install.sh
+```
+
+Das Skript legt `.venv` an, installiert die gepinnten Abhängigkeiten
+(`requirements.txt`, `requirements-dev.txt`), installiert das Paket editierbar
+(`pip install -e .`) und aktiviert bei vorhandenem Git-Repo den Security-
+Pre-Push-Hook (governance STD-006, Skript `scripts/security-check-local.py`).
+Zusätzlich optionale (gepinnte) Pipeline-Validierungswerkzeuge: actionlint
+und gitlab-ci-local — Fehler dabei sind nur Warnungen.
+
+Build (Syntax-/Import-Check, keine Artefakte):
+
+```bash
+cd project
+bash build.sh
+```
+
+Deployment: Ein Docker-Compose-Stack ist enthalten (`Dockerfile` +
+`docker-compose.yml`, Task #0014): Container als Non-Root-User `llmproxy`,
+Datenverzeichnis `/data` (benanntes Volume), Port ueber `LLMPROXY_PORT`
+(Standard `8000`), Management-Token nur via `.env`. Der Container laeuft im
+Shared-Port-Modus (`--web-port` == `--port`): Web-UI ueber den einzigen
+veroeffentlichten Port unter `/webui`, `/ui` und `/`. Eine
+Service-Definition (z. B. systemd-Unit) ist nicht im Repo (TBD — der
+Betreiber fuegt sie hinzu).
+Die drei DevSecOps-Pipelines (`.github/workflows/ci.yml`, `.gitlab-ci.yml`,
+`azure-pipelines.yml`) bauen, testen und scannen das Projekt; ein
+automatisiertes Deployment ist enthalten (TBD).
+
+## 5 Konfiguration
+
+| Variable / Datei | Zweck | Standardwert |
+|---|---|---|
+| `LLMPROXY_DATA_DIR` | Verzeichnis des persistenten Speichers (`config.json` + `secrets.json`) | `~/.llmproxy` |
+| `.env` (Vorlage `.env.example`) | lokale Konfiguration, z. B. `LLMPROXY_DATA_DIR` — niemals committen | existiert nicht (anlegen) |
+| `serve --host` | Bind-Adresse des Proxy-Servers | `127.0.0.1` (nur Loopback, secure by default) |
+| `serve --port` | Bind-Port des Proxy-Servers (Client-Endpunkte) | `8000` |
+| `serve --web-host` | Bind-Adresse der Web-Schnittstelle (Task #0016) | `127.0.0.1` (nur Loopback, secure by default) |
+| `serve --web-port` | Bind-Port der Web-Schnittstelle; gleich wie `--port` = Shared-Port-Modus (ein Server, Web-UI zusätzlich unter `/webui`) | `80` |
+
+Provider-, Konto- und Schlüssel-Konfiguration erfolgt **nicht** über Dateien
+des Betriebs, sondern über die CLI (Registrierung schreibt in das
+Datenverzeichnis). Provider-Zugangsdaten werden nur per `--credential-stdin`
+oder `--credential-env VAR` übergeben — nie als Kommandozeilenargument
+(HARD-003). Proxy-Schlüssel werden nur als SHA-256-Hashes gespeichert.
+Dieses Handbuch enthält bewusst keine Secret-Werte.
+
+## 6 Start, Stopp und Neustart
+
+Start (lokaler Betrieb):
+
+```bash
+cd project
+bash run.sh serve            # Proxy auf 127.0.0.1:8000, Web-UI auf 127.0.0.1:80
+# Port 80 ohne Root-Rechte nicht bindbar - dann abweichenden Web-Port waehlen:
+bash run.sh serve --port 8000 --web-port 8080
+# Shared-Port-Modus (ein Server, Web-UI zusaetzlich unter /webui):
+bash run.sh serve --port 8000 --web-port 8000
+# oder mit abweichendem Bind:
+bash run.sh serve --host 0.0.0.0 --port 8000 --web-host 0.0.0.0 --web-port 8080
+```
+
+Nach der Installation steht zudem der Entry-Point `llmproxy` (via
+`pip install -e .`) direkt im aktiven venv zur Verfügung.
+
+Stopp: Prozess beenden (Strg-C im Vordergrund bzw. `SIGTERM`); uvicorn
+fährt sauber herunter. Es gibt keinen Daemon-Manager und keine
+Service-Definition im Repo (TBD — z. B. systemd-Unit würde der Betreiber
+hinzufügen).
+
+Neustart: Stopp und Start wiederholen. Daten bleiben im
+`LLMPROXY_DATA_DIR` erhalten (atomic writes, kein separater DB-Dienst).
+
+## 7 Bridge: lokale LLM-Provider einbinden
+
+Lokale LLM-Provider hinter NAT/Firewall (Laptop, Heimserver — z. B.
+llama.cpp, vLLM, LM Studio) werden ueber den Provider-Bridge (Task #0015,
+ADR-0003) eingebunden: die `llm-proxy-bridge`-CLI verbindet sich
+**ausgehend** per WebSocket (`WS /bridge`; bei https-Proxy-URL automatisch
+verschluesselt `wss://`) mit dem Proxy. Es muss kein Port geoeffnet und
+nichts im lokalen Netzwerk installiert werden.
+
+Ablauf:
+
+```bash
+# 1. Bridge-Token erzeugen (auf der Proxy-Maschine, VOR dem Proxy-Start,
+#    damit der laufende Server den Eintrag sieht):
+cd project
+bash run.sh bridge add --label laptop
+#    -> Plaintext-Token wird GENAU EINMAL ausgegeben; gespeichert wird
+#       nur der SHA-256-Hash (wie bei Proxy-Keys).
+
+# 2. Bridge auf der Maschine des lokalen Providers starten:
+.venv/bin/llm-proxy-bridge -u https://proxy.example.com \
+  -t <bridge-token> -p http://127.0.0.1:8000/
+#    Empfohlen statt -t: --token-env VAR (argv ist auf den meisten
+#    Systemen fuer andere Benutzer lesbar). Das Token wird nie geloggt.
+#    Die CLI verbindet sich automatisch neu (Backoff 1 s bis 30 s) und
+#    gibt bei einem widerrufenen Token sofort auf (kein Endlos-Retry).
+
+# 3. Modelle durch den Bridge scannen und wie jeden anderen Provider
+#    verwenden (Konto-Auswahl, Proxy-Key, openconfig.json):
+bash run.sh model scan bridge-<token_id>
+```
+
+Der eingebundene Provider ist ein vollwertiger Provider
+(`bridge-<token_id>`, Typ `bridge`); ein erneuter Verbindungsversuch
+aktualisiert den Datensatz unterveral (gescannte Modelle bleiben
+erhalten). Durch den Bridge wandern ausschliesslich die vom Proxy selbst
+gebauten Anfragen (Modelliste, Chat-Completions) — kein Client-Proxy-Key,
+keine Provider-Credential und kein Bridge-Token erreicht den lokalen
+Provider (HARD-001/HARD-003).
+
+Widerruf: `bash run.sh bridge revoke <token_id>` (CLI) oder
+`DELETE /api/v1/bridges/<token_id>` (Management-API — trennt eine live
+verbundene Bridge sofort). Eine widerrufene Bridge antwortet mit HTTP 503
+("bridge offline"); der Provider-Datensatz bleibt erhalten.
+
+## 8 Ueberwachung und Logging
+
+- **Health-Check:** `GET /health` liefert `{"status": "ok"}` (ohne
+  Authentifizierung, der einzige nicht-authentifizierte Endpunkt).
+- **Logs:** Keine eigene Log-Datei im Projekt definiert. Der Proxy-Server
+  (uvicorn) loggt auf stdout/stderr; der Betreiber leitet diese um (z. B.
+  systemd/journald oder Redirect) — Log-Pfade: TBD.
+- **Metriken:** Kein Metrik-Endpunkt integriert (TBD).
+- **Sicherheits Logs:** Proxy-Schlüssel und Provider-Credentials werden
+  nie geloggt; Provider-Antwortkörper werden vor der Ausgabe an den Client
+  gegen Credentials redigiert (HARD-003).
+
+## 9 Datensicherung und Wiederherstellung
+
+Persistente Daten liegen vollständig in einem Verzeichnis
+(`LLMPROXY_DATA_DIR`, Standard `~/.llmproxy`):
+
+| Datei | Inhalt | POSIX-Rechte |
+|---|---|---|
+| `config.json` | Provider, Modelle, Konten, Proxy-Key-**Hashes**, Bridge-Token-**Hashes** | `0600` |
+| `secrets.json` | Provider-Credentials (write-only) | `0600` |
+
+Das Verzeichnis selbst hat unter POSIX `0700`. Es gibt keine Datenbank und
+keine Volumes — Datensicherung ist eine Kopie des Datenverzeichnisses:
+
+```bash
+# Sicherung (Beispiel; Pfad anpassen)
+cp -a "$LLMPROXY_DATA_DIR" /backup/llmproxy-data-$(date +%F)
+# Wiederherstellung: Verzeichnis zurückspielen und LLMPROXY_DATA_DIR setzen
+```
+
+Wiederherstellung: Datenverzeichnis an die alte (oder neue, per
+`LLMPROXY_DATA_DIR`) Stelle zurückspielen; llmproxy startet damit mit dem
+gesicherten Stand. Plaintext-Proxy-Schlüssel sind **nicht** gespeichert
+(nur Hashes) — bei Verlust eines Schlüssels einen neuen erstellen (Abschnitt 12).
+
+## 10 Wartung und Updates
+
+- **Abhängigkeiten:** Alle Pins liegen in `project/requirements.txt`,
+  `project/requirements-dev.txt` und `project/pyproject.toml`. Update = Pin
+  ändern und `bash install.sh` erneut ausführen (einziger Installationspfad).
+- **Verifikation vor Deployment:** `bash build.sh` (Byte-Compile-Check) und
+  die Test-Suite (`pytest` im Projekt-venv) ausführen; Security-Checks über
+  `scripts/security-check-local.py` (läuft auch als Git-Pre-Push-Hook).
+- **Pipelines:** Die drei DevSecOps-Pipelines laufen pro Merge Request
+  (Lint, Test, Build, pip-audit, gitleaks, semgrep, CycloneDX-SBOM + grype,
+  trivy).
+- **Migrationen:** Bislang keine Datenbank-Migrationen (JSON-Dateien,
+  atomare Writes). Schema-Änderungen an den Datenmodellen: TBD.
+
+## 11 Sicherheit
+
+- **Authentifizierung:** Jeder Endpunkt außer `/health` erfordert
+  `Authorization: Bearer <proxy key>`. Ohne/falschen Schlüssel: 401 mit
+  `WWW-Authenticate: Bearer`-Challenge.
+- **Schlüssel-Handling:** Proxy-Keys werden nur als SHA-256-Hashes
+  gespeichert und in Konstantzeit verglichen (`hmac.compare_digest`).
+  Generierte Keys werden bei der Erstellung **genau einmal** im Terminal
+  ausgegeben (Key Delivery) und nie wieder geloggt, gelistet oder angezeigt.
+  Vom Betreiber gelieferte Keys nur per `--key-stdin`/`--key-env`, nie per
+  argv.
+- **Credential-Isolation (HARD-001):** Provider-Credentials werden nur
+  serverseitig aus der Registrierung aufgelöst; der Client-Schlüssel wird
+  nie weitergereicht. Provider-Antwortkörper werden vor der Client-Ausgabe
+  redigiert.
+- **Account-Scoping (HARD-004):** Ein Schlüssel erreicht nur Provider und
+  Modelle, die im jeweiligen Konto ausgewählt sind; eine leere Auswahl
+  erreicht nichts (secure by default).
+- **Dateirechte:** Datenverzeichnis `0700`, Dateien `0600` unter POSIX;
+  unter Windows greifen die Profil-ACLs.
+- **Secure by default:** Bind nur auf Loopback, solange der Betreiber nicht
+  explizit `--host` setzt.
+- **Pipeline-Security (STD-005/STD-006):** gitleaks (Secrets), semgrep
+  (SAST), pip-audit (Abhängigkeiten), CycloneDX-SBOM + grype, trivy
+  (IaC/Config); lokaler Pre-Push-Hook.
+- **Bridge-Token (Task #0015):** Eigene Credential-Klasse wie die
+  Proxy-Keys: 256 Bit Entropie (`secrets`), nur als SHA-256-Hash gespeichert,
+  Konstantzeit-Vergleich, Plaintext genau einmal bei der Erstellung
+  ausgegeben. Das Token authentifiziert NUR die Bridge-Verbindung — es
+  erreicht weder `/v1/*` (Clients) noch `/api/v1/*` (Operatoren). Der
+  CLI-Parameter `-t` setzt das Token in argv (Prozessliste/Shell-Historie);
+  `--token-env VAR` ist die empfohlene Übergabe.
+- **Vertraulichkeit:** Provider-Credentials und Proxy-Key-Material niemals in
+  Logs, Fehlermeldungen oder Exports schreiben — Ausnahme: der eigene
+  Proxy-Key des Clients im `openconfig.json`-Export (REQ-100). Bridge-Frames
+  (inkl. hello mit dem Token) werden nie geloggt.
+
+## 12 Stoerungsbehebung
+
+| Symptom | Ursache | Massnahme |
+|---|---|---|
+| `ERROR: virtual environment missing. Run: bash install.sh` | `.venv` fehlt | `bash install.sh` im `project/`-Ordner ausführen |
+| `ERROR: python3 not found` | Python < 3.11 fehlt | Python 3.11+ installieren, dann `install.sh` |
+| HTTP 401 bei API-Aufruf | Proxy-Key fehlt, falsch oder widerrufen | Key prüfen (`llmproxy key list`); bei Verlust neuen Key erzeugen (`llmproxy key add <account_id>` — Plaintext wird nicht gespeichert, nur einmal ausgegeben) |
+| Modell mit einem Key nicht erreichbar (404/Fehler) | Modell liegt außerhalb der Account-Auswahl (HARD-004) | Auswahl mit `llmproxy account select <account_id> ...` korrigieren |
+| Provider nicht auffindbar: `provider '<id>' is not registered` | Provider nicht registriert | `llmproxy provider add --type ... --name ... --base-url ... --credential-stdin` |
+| Port bereits belegt | `serve --port 8000` oder `serve --web-port 80` belegt | anderer Port: `llmproxy serve --port <frei>` bzw. `--web-port <frei>` (Task #0016: beide Ports werden vor dem Start gebunden — ein belegter Port bricht den Start sauber ab, es läuft nie nur ein Server allein) |
+| `cannot bind 127.0.0.1:80: ... Permission denied` | Port 80 ohne Root-Rechte (Standard-Web-Port, Task #0016) | `--web-port <frei>` verwenden (z. B. 8080) oder als Root/Admin starten |
+| Forwarding-Zeitüberschreitung | Provider antwortet langsam | Timeout liegt fix bei 120 s (`FORWARD_TIMEOUT` in `src/llmproxy/proxy/forwarding.py`); Provider-Erreichbarkeit prüfen |
+| Manuelle Modell-Parameter nach Re-Scan verworfen | Früherer Fehler in `persist_scan` (behoben, Task #0003) | Projekt aktualisieren; Regressionstests decken den Fall ab |
+| Secret-Warning beim Push | Pre-Push-Hook (STD-006) fand Befund | Meldung von `scripts/security-check-local.py` lesen und Befund beheben |
+| Chat-Anfrage liefert HTTP 503 "bridge offline" | Die Bridge des Providers ist nicht verbunden (aus, widerrufen oder neu verbunden) | `llmproxy bridge list` (Status) bzw. `GET /api/v1/bridges` pruefen; `llm-proxy-bridge` auf der Provider-Maschine neu starten; bei widerrufenem Token neuen Token erzeugen (Abschnitt 7) |
+| `llm-proxy-bridge`: "the proxy rejected the bridge token" | Token widerrufen oder falsch | Token pruefen (`llmproxy bridge list`), ggf. neues Token erzeugen; die CLI wiederholt dies nicht absichtlich |
+| Bridge verbindet sich, aber der Proxy sieht den Token-Eintrag nicht | Token per CLI nach dem Proxy-Start erzeugt (der Server cached das Verzeichnis beim Start) | Proxy neu starten oder Token ueber die Management-API (`POST /api/v1/bridges`) erzeugen |
+
+## 13 Kontakte und Verantwortlichkeiten
+
+| Rolle | Name / Team | Kontakt |
+|---|---|---|
+| Projektlead / Owner | TBD (in `system-model.json` als Lane "TBD (owners)" geführt) | TBD |
+| Entwicklung | RoxyLLM project (Projekt llmproxy, MAInu-gestützt) | TBD |
+| Betrieb | Der Projektbetreiber (Owner des Datenverzeichnisses) | TBD |
+
+## 14 Glossar
+
+| Begriff | Bedeutung |
+|---|---|
+| Proxy-Key | Authentifizierungsschlüssel des Clients gegenüber llmproxy; gespeichert nur als SHA-256-Hash |
+| Bridge-Token | Einmal-Token (256 Bit, nur als Hash gespeichert), mit dem die `llm-proxy-bridge`-CLI ihre ausgehende Verbindung zum Proxy authentifiziert (Task #0015) |
+| llm-proxy-bridge | CLI, die einen lokalen LLM-Provider ueber eine ausgehende WebSocket-Verbindung in den Proxy einbindet (`-u` Proxy-URL, `-t` Token, `-p` lokale Provider-URL) |
+| WS /bridge | Ausgehender WebSocket-Endpunkt des Proxy (`wss://` bei https); Uebergabeprotokoll in `src/llmproxy/bridge/server.py` dokumentiert |
+| Account (Konto) | Zuordnung eines Proxy-Keys zu einem erlaubten Provider-/Modell-Set |
+| Provider | LLM-Backend (oMLX, ollama, mtplx, vmlx, llama.cpp, lm-studio, vllm, ...), an dem llmproxy registriert ist |
+| Adapter | Provider-spezifischer Übersetzer im `AdapterRegistry` (erweiterbar) |
+| Provider-Credential | Zugangsdaten des Providers; nur im SecretsStore (`secrets.json`), write-only |
+| openconfig.json | Client-Export im opencode-Config-Format (`$schema: https://opencode.ai/config.json`) |
+| ConfigStore / SecretsStore | Die beiden JSON-Stores im Datenverzeichnis (`config.json` bzw. `secrets.json`) |
+| LLM | Large Language Model |
+| SBOM | Software Bill of Materials (CycloneDX) |
+| SAST | Static Application Security Testing (semgrep) |
+| CRA / NIS2 | EU Cyber Resilience Act (VO (EU) 2024/2847) bzw. Network and Information Security Directive |

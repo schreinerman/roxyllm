@@ -1,0 +1,16 @@
+# yamllint configuration for the llmproxy pipeline files (BeST ci-cd.md Section 14).
+# Relaxed where CI file conventions require it (GitHub "on:" key, no "---" header).
+extends: default
+
+rules:
+  document-start:
+    disable
+  truthy:
+    disable
+  line-length:
+    max: 160
+    level: error
+  comments:
+    min-spaces-from-content: 1
+  indentation:
+    spaces: consistent

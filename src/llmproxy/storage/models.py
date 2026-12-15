@@ -1,0 +1,225 @@
+"""Persistent data models for llmproxy (foundation for REQ-001..REQ-005).
+
+The models cover providers (REQ-001), model information and parameters
+(REQ-002), accounts (REQ-004) and proxy key records (REQ-003).
+
+Security design (governance STD-001, P-003; REQ-100 / HARD-003):
+
+- Secret material (provider credentials, proxy keys in plaintext) is NEVER
+  part of these models. Provider credentials live in the ``SecretsStore``
+  (separate owner-read-only file); proxy keys are stored only as SHA-256
+  hashes in the ``ConfigStore``.
+- All values are validated at the system boundary (pydantic), so invalid
+  data never reaches the persistent storage.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from enum import Enum
+from uuid import uuid4
+
+from pydantic import BaseModel, Field, field_validator
+
+# Known provider types (REQ-001). The provider list is extensible:
+# ``Provider.type`` is a free slug and adapters (Task #0003) decide which
+# types they support. This tuple only documents the out-of-the-box set.
+# "bridge" (Task #0015) is the provider type of a LOCAL provider that a
+# running ``llm-proxy-bridge`` connection brings into the proxy.
+KNOWN_PROVIDER_TYPES: tuple[str, ...] = (
+    "omlx",
+    "ollama",
+    "mtplx",
+    "vmlx",
+    "llama-cpp",
+    "lm-studio",
+    "vllm",
+    "bridge",
+)
+
+
+class Modality(str, Enum):
+    """Input/output modality of a model (REQ-002, openconfig export)."""
+
+    TEXT = "text"
+    IMAGE = "image"
+    AUDIO = "audio"
+    VIDEO = "video"
+
+
+def _utc_now() -> datetime:
+    """Current time as an aware UTC datetime (storage timestamps)."""
+    return datetime.now(timezone.utc)
+
+
+def _new_id() -> str:
+    """Fresh random identifier for a new record."""
+    return uuid4().hex
+
+
+class Provider(BaseModel):
+    """A registered LLM provider (REQ-001).
+
+    The provider's own authentication credentials are stored separately in
+    the ``SecretsStore`` and referenced by ``id`` - they are never part of
+    this model (REQ-100, HARD-001).
+    """
+
+    id: str = Field(default_factory=_new_id)
+    type: str
+    name: str
+    base_url: str
+    created_at: datetime = Field(default_factory=_utc_now)
+
+    @field_validator("type", "name")
+    @classmethod
+    def _non_empty(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("must not be empty")
+        return value.strip()
+
+    @field_validator("base_url")
+    @classmethod
+    def _http_url(cls, value: str) -> str:
+        """Validate at the system boundary (STD-001): only http(s) URLs."""
+        value = value.strip()
+        if not value.startswith(("http://", "https://")):
+            raise ValueError("base_url must start with http:// or https://")
+        return value.rstrip("/")
+
+
+class ModelInfo(BaseModel):
+    """A model offered by a provider, with its parameters (REQ-002).
+
+    ``auto_detected`` is True when the provider exposed the parameters;
+    False when the user selected them manually (REQ-002 manual path).
+    """
+
+    provider_id: str
+    model_id: str
+    display_name: str = ""
+    input_modalities: list[Modality] = Field(default_factory=lambda: [Modality.TEXT])
+    output_modalities: list[Modality] = Field(default_factory=lambda: [Modality.TEXT])
+    attachment: bool = False
+    context_limit: int | None = None
+    output_limit: int | None = None
+    auto_detected: bool = True
+    created_at: datetime = Field(default_factory=_utc_now)
+
+    @property
+    def ref(self) -> str:
+        """Global model reference used by accounts and the openconfig export."""
+        return f"{self.provider_id}/{self.model_id}"
+
+    @field_validator("provider_id", "model_id")
+    @classmethod
+    def _non_empty(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("must not be empty")
+        return value.strip()
+
+    @field_validator("context_limit", "output_limit")
+    @classmethod
+    def _positive_or_none(cls, value: int | None) -> int | None:
+        if value is not None and value <= 0:
+            raise ValueError("limits must be positive")
+        return value
+
+
+class Account(BaseModel):
+    """An account bound to one or more proxy keys (REQ-004).
+
+    ``provider_ids`` and ``model_refs`` are the allowed selection: a proxy
+    key maps to this account, and the account limits which providers and
+    models are reachable with that key (HARD-004).
+    """
+
+    id: str = Field(default_factory=_new_id)
+    name: str
+    provider_ids: list[str] = Field(default_factory=list)
+    model_refs: list[str] = Field(default_factory=list)
+
+    @field_validator("name")
+    @classmethod
+    def _non_empty(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("must not be empty")
+        return value.strip()
+
+    def allows_model(self, model_ref: str) -> bool:
+        """True if the given ``<provider_id>/<model_id>`` reference is allowed.
+
+        Pure model-list check: True only when the reference is explicitly
+        listed in ``model_refs``. The proxy request path uses ``allows``
+        below, which also enforces the provider selection.
+        """
+        return model_ref in self.model_refs
+
+    def allows(self, provider_id: str, model_ref: str) -> bool:
+        """HARD-004 check for the proxy request path (REQ-004).
+
+        A model is reachable for this account only when
+
+        1. its provider is selected (``provider_id`` in ``provider_ids``), and
+        2. either no explicit model selection exists (all models of the
+           selected providers are reachable) or ``model_ref`` is listed in
+           ``model_refs``.
+
+        Secure by default (STD-001): an account with an empty selection
+        reaches nothing.
+        """
+        if provider_id not in self.provider_ids:
+            return False
+        if self.model_refs:
+            return model_ref in self.model_refs
+        return True
+
+
+class ProxyKeyRecord(BaseModel):
+    """A proxy authentication key record (REQ-003, REQ-004).
+
+    Only the SHA-256 hash of the key is stored. The plaintext key is never
+    persisted, logged, or returned (REQ-100, HARD-003).
+    """
+
+    key_id: str = Field(default_factory=_new_id)
+    key_hash: str
+    account_id: str
+    label: str = ""
+    created_at: datetime = Field(default_factory=_utc_now)
+
+    @field_validator("key_hash")
+    @classmethod
+    def _sha256_hex(cls, value: str) -> str:
+        if len(value) != 64 or any(c not in "0123456789abcdef" for c in value):
+            raise ValueError("key_hash must be a lowercase SHA-256 hex digest")
+        return value
+
+    @field_validator("account_id")
+    @classmethod
+    def _non_empty(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("must not be empty")
+        return value.strip()
+
+
+class BridgeTokenRecord(BaseModel):
+    """A bridge token record (Task #0015).
+
+    Same security class as ``ProxyKeyRecord``: only the SHA-256 hash of the
+    token is stored. The plaintext token is delivered exactly once at
+    creation and is never persisted, logged, or returned (REQ-100,
+    HARD-003).
+    """
+
+    token_id: str = Field(default_factory=_new_id)
+    token_hash: str
+    label: str = ""
+    created_at: datetime = Field(default_factory=_utc_now)
+
+    @field_validator("token_hash")
+    @classmethod
+    def _sha256_hex(cls, value: str) -> str:
+        if len(value) != 64 or any(c not in "0123456789abcdef" for c in value):
+            raise ValueError("token_hash must be a lowercase SHA-256 hex digest")
+        return value

@@ -1,0 +1,1151 @@
+openapi: 3.1.0
+info:
+  title: llmproxy
+  version: 0.1.0
+  description: >
+    Contract-first API (governance P-002) of the llmproxy HTTP surface
+    (Task #0004, REQ-003/REQ-004). The proxy authenticates clients with its
+    own proxy keys (Bearer), resolves the account bound to the key, and
+    forwards requests to the registered provider using the registered
+    provider credential - the client key is never forwarded (HARD-001).
+    Only /health and the Web UI shell (REQ-006, Task #0012 - served at /ui
+    and at the root /, the page itself carries no data) are reachable
+    without a proxy key (HARD-002).
+    The /api/v1 management surface (Task #0011, REQ-006) configures the
+    proxy for the Web UI: providers, models, accounts, proxy keys and
+    bridge tokens. It authenticates the OPERATOR with a dedicated
+    management token (Bearer, ADR-0002) - client proxy keys never grant
+    management access. Provider credentials are write-only and plaintext
+    proxy keys are delivered exactly once at creation (HARD-003/REQ-100).
+    The provider BRIDGE (Task #0015) brings local LLM providers behind
+    NAT/firewalls into the proxy: the /api/v1/bridges endpoints manage
+    bridge tokens (hash-only storage, one-time delivery like proxy keys).
+    A running bridge connects OUTBOUND to the proxy over a WebSocket at
+    ``/bridge`` (wss:// when the proxy URL is https - the channel is
+    encrypted in transit); the WebSocket upgrade is not an HTTP operation
+    and therefore cannot be described by OpenAPI paths - its message
+    protocol is documented in ``src/llmproxy/bridge/server.py``. The
+    bridge registers the local provider as a first-class ``bridge``
+    provider; requests to it are relayed through the bridge connection
+    (a proxy key of an account that selects the provider reaches the
+    local provider; an offline bridge answers 503).
+    Task #0016 (port separation): ``llmproxy serve`` runs the two
+    surfaces on DIFFERENT ports - the PROXY surface (client endpoints)
+    on ``--port`` (default 8000) and the WEB INTERFACE (Web UI +
+    /api/v1 management API) on ``--web-port`` (default 80). When both
+    ports are equal, ONE server serves the full surface (shared-port
+    mode) and the Web UI is additionally reachable at ``/webui``. This
+    contract describes the union of both surfaces: /health and
+    /openconfig.json are served by BOTH ports - the web interface's
+    openconfig export points its ``baseURL`` at the proxy port, so
+    clients are never pointed at the web port.
+servers:
+  - url: http://127.0.0.1:8000
+    description: >
+      Proxy surface - client endpoints /v1/models, /v1/chat/completions,
+      /openconfig.json, /health (and WS /bridge, not an HTTP operation).
+      llmproxy serve --host/--port (defaults 127.0.0.1:8000).
+  - url: http://127.0.0.1:80
+    description: >
+      Web interface - operator endpoints: Web UI at /, /ui and /webui,
+      the /api/v1 management API, /health and /openconfig.json.
+      llmproxy serve --web-host/--web-port (defaults 127.0.0.1:80).
+paths:
+  /health:
+    get:
+      operationId: health
+      summary: Liveness probe (no authentication - HARD-002 exception)
+      responses:
+        "200":
+          description: The proxy is running.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    type: string
+                    const: ok
+  /:
+    get:
+      operationId: getWebUiRoot
+      summary: Operator Web UI shell at the root (REQ-006/REQ-007)
+      description: >
+        Serves the SAME self-contained Web UI page as /ui (Task #0013,
+        REQ-007). The task board / MAInu Server open a preview at its base
+        URL (the root), so the shell must answer there as well - otherwise
+        the preview shows a 404 instead of the UI. Same security class as
+        /ui: static shell without data, no credentials needed (HARD-002).
+      responses:
+        "200":
+          description: The Web UI page.
+          content:
+            text/html:
+              schema:
+                type: string
+  /ui:
+    get:
+      operationId: getWebUi
+      summary: Operator Web UI shell (REQ-006)
+      description: >
+        Serves the single self-contained Web UI page (HTML + vanilla JS,
+        no framework, no external assets) that the operator uses to
+        configure the proxy. The page itself carries NO configuration
+        data: every read and write goes through the operator-authenticated
+        /api/v1 management endpoints with the management token the
+        operator enters in the UI login form (ADR-0002, HARD-002). Like
+        /health this endpoint therefore needs no credentials - it is one
+        of the unauthenticated routes, and it exposes no data.
+      responses:
+        "200":
+          description: The Web UI page.
+          content:
+            text/html:
+              schema:
+                type: string
+  /webui:
+    get:
+      operationId: getWebUiAtWebui
+      summary: "Operator Web UI shell at /webui (Task #0016)"
+      description: >
+        Serves the SAME self-contained Web UI page as /ui and /. In
+        Task #0016 (port separation): when proxy and web interface
+        share one port (--web-port == --port), the Web UI is available
+        at the dedicated /webui location; the web interface of a
+        split-port deployment serves it here as well. Same security
+        class as /ui: static shell without data, no credentials needed
+        (HARD-002).
+      responses:
+        "200":
+          description: The Web UI page.
+          content:
+            text/html:
+              schema:
+                type: string
+  /v1/models:
+    get:
+      operationId: listModels
+      summary: Models reachable for the account bound to the proxy key (REQ-004)
+      description: >
+        Returns the OpenAI-shaped model list restricted to the account's
+        selection (HARD-004): only providers and models selected inside the
+        account are listed.
+      security:
+        - HTTPBearer: []
+      responses:
+        "200":
+          description: The account's reachable models.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [object, data]
+                properties:
+                  object:
+                    type: string
+                    const: list
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, object]
+                      properties:
+                        id:
+                          type: string
+                          description: Global model reference <provider_id>/<model_id>.
+                        object:
+                          type: string
+                          const: model
+                        created:
+                          type: integer
+                        owned_by:
+                          type: string
+                          description: Display name of the provider the model belongs to.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /v1/chat/completions:
+    post:
+      operationId: chatCompletions
+      summary: Forward a chat completion request to the provider (REQ-003)
+      description: >
+        Authenticates with the proxy key, checks that the requested model
+        (body field "model", format <provider_id>/<model_id> OR a bare model
+        id that resolves to exactly one model of the account's selection -
+        Task #0019, ADR-0004) is inside the account's selection (HARD-004),
+        then forwards the request to the provider's OpenAI-compatible
+        endpoint using the registered provider credential. A bare model id
+        matching no reachable model answers 403 "not reachable" (no
+        existence oracle); matching several reachable models answers 400
+        with the full references to choose from. The client's proxy key
+        and Authorization header are never forwarded (HARD-001). Provider
+        responses are returned with the provider credential redacted if the
+        provider echoes it (HARD-003). Providers of type "bridge"
+        (Task #0015) are relayed through their live bridge connection
+        instead of direct HTTP; an offline bridge answers 503.
+      security:
+        - HTTPBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [model]
+              properties:
+                model:
+                  type: string
+                  description: >
+                    Global model reference <provider_id>/<model_id>, or a
+                    bare model id that matches exactly one model of the
+                    account's selection (Task #0019, ADR-0004).
+              additionalProperties: true
+      responses:
+        "200":
+          description: >
+            The provider's response (status and body passed through,
+            provider credential redacted).
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        "400":
+          description: >
+            The request body is not a JSON object, lacks "model", or a bare
+            model id matches several reachable models (the answer lists the
+            full references to choose from).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: >
+            The model is not reachable for the account (HARD-004), the
+            provider of the model is not registered, or a bare model id
+            matches no reachable model (same answer - no existence oracle).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: >
+            The provider could not be reached or returned an unusable
+            response. The message never contains credentials or response
+            bodies (HARD-003).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: >
+            The provider is a bridge provider (Task #0015) and its bridge
+            is currently offline (no live bridge connection) or its bridge
+            token has been revoked.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /openconfig.json:
+    get:
+      operationId: openconfigExport
+      summary: openconfig.json client configuration export (REQ-005)
+      description: >
+        Returns a ready-to-use opencode configuration in the opencode
+        config format ($schema https://opencode.ai/config.json, example in
+        Task #0001): the proxy's own baseURL, the requesting client's OWN
+        proxy key as apiKey (REQ-100 allows the account's own key in the
+        export), and every model of the account with its parameters
+        (input/output modalities, attachment, context/output limits).
+        Only the account's selection is exported (HARD-004); no provider
+        credential and no other key material is ever included (HARD-001,
+        HARD-003). An account that reaches no model gets an empty
+        provider object and no model entry. Served by the proxy port AND
+        by the web interface (Task #0016): the web interface copy points
+        the baseURL at the PROXY port, so a client that downloads the
+        export through the Web UI is configured against the proxy.
+      security:
+        - HTTPBearer: []
+      responses:
+        "200":
+          description: The openconfig.json document.
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+                description: attachment; filename="openconfig.json"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpenConfig"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/v1/providers:
+    get:
+      operationId: listProviders
+      summary: List registered providers (REQ-001)
+      description: >
+        All registered providers. Provider credentials are write-only and
+        never part of any response (HARD-003); ``credential_set`` only
+        reports whether a credential is registered.
+      security:
+        - HTTPBearer: []
+      responses:
+        "200":
+          description: The registered providers.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Provider"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      operationId: registerProvider
+      summary: Register a provider (REQ-001)
+      description: >
+        Stores provider type, name and base URL; ``credential`` is
+        write-only - it is kept in the SecretsStore and never returned,
+        logged, or listed again (HARD-003). The type must have a
+        registered adapter (the seven built-in types or a custom
+        registration).
+      security:
+        - HTTPBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProviderRegistration"
+      responses:
+        "201":
+          description: The registered provider (never contains the credential).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Provider"
+        "400":
+          description: The provider type has no registered adapter.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          description: Invalid request body (name or base URL).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/providers/{provider_id}:
+    delete:
+      operationId: unregisterProvider
+      summary: Unregister a provider (REQ-001)
+      description: >
+        Removes the provider, cascade-deletes its models and deletes the
+        stored provider credential from the SecretsStore.
+      security:
+        - HTTPBearer: []
+      parameters:
+        - $ref: "#/components/parameters/ProviderId"
+      responses:
+        "204":
+          description: The provider was removed.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/providers/{provider_id}/models:
+    get:
+      operationId: listProviderModels
+      summary: List the models of a provider (REQ-002)
+      description: The models stored for the provider (after a scan), with their parameters.
+      security:
+        - HTTPBearer: []
+      parameters:
+        - $ref: "#/components/parameters/ProviderId"
+      responses:
+        "200":
+          description: The provider's models.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Model"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/providers/{provider_id}/models/scan:
+    post:
+      operationId: scanProviderModels
+      summary: Scan and store the models of a provider (REQ-002)
+      description: >
+        Contacts the provider, stores the discovered models and reports
+        which parameters were auto-detected and which still need manual
+        selection. Re-scan semantics: manually selected parameters survive
+        unless the provider now exposes them. A provider that cannot be
+        reached answers 502 - the message never contains credentials or
+        response bodies (HARD-003).
+      security:
+        - HTTPBearer: []
+      parameters:
+        - $ref: "#/components/parameters/ProviderId"
+      responses:
+        "200":
+          description: The scan results (stored models plus detected/missing fields).
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ScanResult"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "502":
+          description: >
+            The provider could not be reached or returned an unusable
+            response. The message never contains credentials or response
+            bodies (HARD-003).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/providers/{provider_id}/models/{model_id}:
+    patch:
+      operationId: setModelParameters
+      summary: Set model parameters manually (REQ-002)
+      description: >
+        Updates only the given fields (input/output modalities, attachment,
+        context/output limits); the model is marked as manually configured.
+        The model must exist - run a scan first.
+      security:
+        - HTTPBearer: []
+      parameters:
+        - $ref: "#/components/parameters/ProviderId"
+        - $ref: "#/components/parameters/ModelId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ModelParametersUpdate"
+      responses:
+        "200":
+          description: The updated model.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Model"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          description: Invalid parameter values (e.g. empty modality list, non-positive limit).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/accounts:
+    get:
+      operationId: listAccounts
+      summary: List accounts and their selections (REQ-004)
+      security:
+        - HTTPBearer: []
+      responses:
+        "200":
+          description: The accounts.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Account"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      operationId: createAccount
+      summary: Create an account (REQ-004)
+      description: >
+        Creates an account with an optional provider/model selection. The
+        selection is validated: every referenced provider must be
+        registered. Empty selection reaches nothing (secure by default,
+        HARD-004).
+      security:
+        - HTTPBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AccountCreate"
+      responses:
+        "201":
+          description: The created account.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Account"
+        "400":
+          description: The selection references unknown providers or malformed model references.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          description: Invalid request body (e.g. empty name).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/accounts/{account_id}:
+    get:
+      operationId: getAccount
+      summary: Read an account (REQ-004)
+      security:
+        - HTTPBearer: []
+      parameters:
+        - $ref: "#/components/parameters/AccountId"
+      responses:
+        "200":
+          description: The account.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Account"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      operationId: removeAccount
+      summary: Remove an account (REQ-004)
+      description: Removes the account; its proxy key records cascade-delete (keys stop working).
+      security:
+        - HTTPBearer: []
+      parameters:
+        - $ref: "#/components/parameters/AccountId"
+      responses:
+        "204":
+          description: The account was removed.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/accounts/{account_id}/selection:
+    put:
+      operationId: setAccountSelection
+      summary: Replace an account's provider/model selection (REQ-004)
+      description: >
+        Replaces the selection; ``null`` keeps the current value of a
+        field. The new selection is validated before it is stored; the
+        account's proxy keys survive the change.
+      security:
+        - HTTPBearer: []
+      parameters:
+        - $ref: "#/components/parameters/AccountId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AccountSelectionUpdate"
+      responses:
+        "200":
+          description: The updated account.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Account"
+        "400":
+          description: The selection references unknown providers or malformed model references.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/keys:
+    get:
+      operationId: listProxyKeys
+      summary: List proxy key records (REQ-003/REQ-004)
+      description: >
+        Key records WITHOUT key material: never the plaintext key and not
+        even the hash. Optionally filtered by account.
+      security:
+        - HTTPBearer: []
+      parameters:
+        - name: account
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Only the keys of this account.
+      responses:
+        "200":
+          description: The proxy key records.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ProxyKeyRecord"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      operationId: createProxyKey
+      summary: Create a proxy key for an account (REQ-003/REQ-004)
+      description: >
+        Generates a high-entropy key (or accepts an operator-supplied one
+        via ``key`` - never taken from a URL or header log) and stores
+        only its SHA-256 hash. The plaintext is delivered EXACTLY ONCE in
+        the ``api_key`` field of this response (one-time delivery); it is
+        never stored, logged, listed, or shown again (HARD-003/REQ-100).
+      security:
+        - HTTPBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProxyKeyCreate"
+      responses:
+        "201":
+          description: >
+            The key record plus the plaintext key - delivered exactly once
+            here (one-time delivery).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProxyKeyCreated"
+        "400":
+          description: Empty key.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: This proxy key is already registered.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/keys/{key_id}:
+    delete:
+      operationId: revokeProxyKey
+      summary: Revoke a proxy key (REQ-003/REQ-004)
+      description: Removes the key record; the key stops authenticating immediately.
+      security:
+        - HTTPBearer: []
+      parameters:
+        - $ref: "#/components/parameters/KeyId"
+      responses:
+        "204":
+          description: The key was revoked.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/bridges:
+    get:
+      operationId: listBridges
+      summary: "List bridge tokens with their live status (Task #0015)"
+      description: >
+        Bridge token records WITHOUT key material - never the plaintext
+        token and not even the hash (same class as proxy key records,
+        HARD-003/REQ-100). ``online`` reports whether a bridge is
+        currently connected with this token, ``provider_url`` the local
+        provider URL the connected bridge declared.
+      security:
+        - HTTPBearer: []
+      responses:
+        "200":
+          description: The bridge token records.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/BridgeTokenStatus"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      operationId: createBridge
+      summary: "Create a bridge token (Task #0015)"
+      description: >
+        Generates a high-entropy bridge token (or accepts an
+        operator-supplied one via ``token`` - never taken from a URL) and
+        stores only its SHA-256 hash. The plaintext is delivered EXACTLY
+        ONCE in the ``bridge_token`` field of this response (one-time
+        delivery, like proxy keys); it is never stored, logged, listed, or
+        shown again (HARD-003/REQ-100). The operator hands the token to
+        the ``llm-proxy-bridge`` CLI running next to the local LLM
+        provider: ``llm-proxy-bridge -u <proxy-url> -t <token> -p
+        <local-provider-url>``.
+      security:
+        - HTTPBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BridgeTokenCreate"
+      responses:
+        "201":
+          description: >
+            The token record plus the plaintext token - delivered exactly
+            once here (one-time delivery).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BridgeTokenCreated"
+        "400":
+          description: Empty token.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          description: This bridge token is already registered.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/bridges/{token_id}:
+    delete:
+      operationId: revokeBridge
+      summary: "Revoke a bridge token (Task #0015)"
+      description: >
+        Removes the token record; the token stops authenticating
+        immediately - a live bridge connection is disconnected and its
+        provider stops serving (503) until a bridge with a valid token
+        reconnects. The bridge provider record (and its scanned models)
+        survive.
+      security:
+        - HTTPBearer: []
+      parameters:
+        - $ref: "#/components/parameters/BridgeTokenId"
+      responses:
+        "204":
+          description: The token was revoked.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+components:
+  securitySchemes:
+    HTTPBearer:
+      type: http
+      scheme: bearer
+      description: >
+        Bearer token of the llmproxy surface. The proxy endpoints
+        (``/v1/*``, ``/openconfig.json``) take the client's proxy key
+        (REQ-003), which maps to an account (REQ-004). The management
+        endpoints (``/api/v1/*``) take the operator's management token
+        (REQ-006, ADR-0002) - client proxy keys never grant management
+        access. Provider credentials are resolved server-side only and are
+        never part of this contract.
+  schemas:
+    Error:
+      type: object
+      required: [detail]
+      properties:
+        detail:
+          type: string
+    OpenConfig:
+      type: object
+      required: [$schema, provider]
+      properties:
+        $schema:
+          type: string
+          const: https://opencode.ai/config.json
+        model:
+          type: string
+          description: >
+            Default model reference <provider_id>/<model_id> (the first
+            reachable model in sorted order). Absent when the account
+            reaches no model.
+        provider:
+          type: object
+          description: One block per provider with at least one reachable model.
+          additionalProperties:
+            $ref: "#/components/schemas/OpenConfigProvider"
+    OpenConfigProvider:
+      type: object
+      required: [npm, name, options, models]
+      properties:
+        npm:
+          type: string
+          const: "@ai-sdk/openai-compatible"
+        name:
+          type: string
+          description: Display name of the provider.
+        options:
+          type: object
+          required: [baseURL, apiKey]
+          properties:
+            baseURL:
+              type: string
+              description: The proxy's own base URL with the /v1 suffix.
+            apiKey:
+              type: string
+              description: The requesting client's own proxy key (REQ-100).
+        models:
+          type: object
+          description: Keyed by the provider's own model id.
+          additionalProperties:
+            $ref: "#/components/schemas/OpenConfigModel"
+    OpenConfigModel:
+      type: object
+      required: [name, modalities, attachment]
+      properties:
+        name:
+          type: string
+          description: Display name of the model (model id if none).
+        modalities:
+          type: object
+          required: [input, output]
+          properties:
+            input:
+              type: array
+              items:
+                type: string
+                enum: [text, image, audio, video]
+            output:
+              type: array
+              items:
+                type: string
+                enum: [text, image, audio, video]
+        attachment:
+          type: boolean
+          description: Whether the model accepts attachments.
+        limit:
+          type: object
+          description: Only the limits the model actually configures.
+          properties:
+            context:
+              type: integer
+              description: Max context tokens.
+            output:
+              type: integer
+              description: Max output tokens.
+    Provider:
+      type: object
+      description: A registered provider. Never contains the credential (HARD-003).
+      required: [id, type, name, base_url, created_at, credential_set]
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+          description: Provider type slug (e.g. ollama, vllm).
+        name:
+          type: string
+        base_url:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        credential_set:
+          type: boolean
+          description: >
+            Whether a provider credential is registered. Boolean only - the
+            credential value is write-only and never returned (HARD-003).
+    ProviderRegistration:
+      type: object
+      required: [type, name, base_url]
+      properties:
+        type:
+          type: string
+          description: Provider type slug (e.g. ollama, vllm).
+        name:
+          type: string
+          description: Display name.
+        base_url:
+          type: string
+          description: Provider base URL (http:// or https://).
+        credential:
+          type: string
+          writeOnly: true
+          description: >
+            Provider credential. Write-only: stored in the SecretsStore,
+            never returned, logged, or listed again (HARD-003). Omitted for
+            local providers without authentication.
+    Model:
+      type: object
+      description: A model of a provider with its parameters (REQ-002).
+      required: [provider_id, model_id, ref, display_name, input_modalities,
+                 output_modalities, attachment, auto_detected]
+      properties:
+        provider_id:
+          type: string
+        model_id:
+          type: string
+        ref:
+          type: string
+          description: Global model reference <provider_id>/<model_id>.
+        display_name:
+          type: string
+        input_modalities:
+          type: array
+          items:
+            $ref: "#/components/schemas/Modality"
+        output_modalities:
+          type: array
+          items:
+            $ref: "#/components/schemas/Modality"
+        attachment:
+          type: boolean
+          description: Whether the model accepts attachments.
+        context_limit:
+          type: [integer, "null"]
+          description: Max context tokens (null = not configured).
+        output_limit:
+          type: [integer, "null"]
+          description: Max output tokens (null = not configured).
+        auto_detected:
+          type: boolean
+          description: True when the provider exposed at least one parameter.
+    Modality:
+      type: string
+      enum: [text, image, audio, video]
+    ModelParametersUpdate:
+      type: object
+      description: Only the given fields are changed (REQ-002 manual path).
+      properties:
+        input_modalities:
+          type: array
+          items:
+            $ref: "#/components/schemas/Modality"
+        output_modalities:
+          type: array
+          items:
+            $ref: "#/components/schemas/Modality"
+        attachment:
+          type: boolean
+        context_limit:
+          type: integer
+          minimum: 1
+        output_limit:
+          type: integer
+          minimum: 1
+    ScanResult:
+      type: object
+      required: [model, detected_fields, missing_fields, auto_detected]
+      properties:
+        model:
+          $ref: "#/components/schemas/Model"
+        detected_fields:
+          type: array
+          items:
+            type: string
+          description: Parameters the provider exposed.
+        missing_fields:
+          type: array
+          items:
+            type: string
+          description: Parameters that still need manual selection (REQ-002).
+        auto_detected:
+          type: boolean
+    Account:
+      type: object
+      required: [id, name, provider_ids, model_refs]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        provider_ids:
+          type: array
+          items:
+            type: string
+          description: Registered providers the account may use.
+        model_refs:
+          type: array
+          items:
+            type: string
+          description: >
+            Explicit <provider_id>/<model_id> selection; empty = all models
+            of the selected providers (HARD-004).
+    AccountCreate:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+        provider_ids:
+          type: array
+          items:
+            type: string
+          default: []
+        model_refs:
+          type: array
+          items:
+            type: string
+          default: []
+    AccountSelectionUpdate:
+      type: object
+      description: Replaces the selection; null keeps the current field value.
+      properties:
+        provider_ids:
+          type: [array, "null"]
+          items:
+            type: string
+        model_refs:
+          type: [array, "null"]
+          items:
+            type: string
+    ProxyKeyRecord:
+      type: object
+      description: >
+        A proxy key record WITHOUT key material - never the plaintext key
+        and not even the hash (least privilege; REQ-100).
+      required: [key_id, account_id, label, created_at]
+      properties:
+        key_id:
+          type: string
+        account_id:
+          type: string
+        label:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+    ProxyKeyCreate:
+      type: object
+      required: [account_id]
+      properties:
+        account_id:
+          type: string
+        label:
+          type: string
+          default: ""
+          description: Human-readable label.
+        key:
+          type: string
+          writeOnly: true
+          description: >
+            Operator-supplied key; omitted = a high-entropy key is
+            generated. Delivered exactly once in the creation response.
+    ProxyKeyCreated:
+      allOf:
+        - $ref: "#/components/schemas/ProxyKeyRecord"
+        - type: object
+          required: [api_key]
+          properties:
+            api_key:
+              type: string
+              description: >
+                The plaintext key - delivered EXACTLY ONCE in this response
+                (one-time delivery, REQ-003/REQ-004). Only the SHA-256 hash
+                is stored; the key is never shown again (HARD-003).
+    BridgeTokenStatus:
+      type: object
+      description: >
+        A bridge token record WITHOUT key material - never the plaintext
+        token and not even the hash (least privilege; REQ-100) - plus its
+        live bridge status (Task #0015).
+      required: [token_id, label, created_at, online, provider_url]
+      properties:
+        token_id:
+          type: string
+        label:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        online:
+          type: boolean
+          description: True while a bridge is connected with this token.
+        provider_url:
+          type: [string, "null"]
+          description: >
+            The local provider URL declared by the connected bridge
+            (null when offline).
+    BridgeTokenCreate:
+      type: object
+      properties:
+        label:
+          type: string
+          default: ""
+          description: Human-readable label.
+        token:
+          type: string
+          writeOnly: true
+          description: >
+            Operator-supplied token; omitted = a high-entropy token is
+            generated. Delivered exactly once in the creation response.
+    BridgeTokenCreated:
+      allOf:
+        - $ref: "#/components/schemas/BridgeTokenStatus"
+        - type: object
+          required: [bridge_token]
+          properties:
+            bridge_token:
+              type: string
+              description: >
+                The plaintext token - delivered EXACTLY ONCE in this
+                response (one-time delivery, Task #0015). Only the SHA-256
+                hash is stored; the token is never shown again (HARD-003).
+  parameters:
+    ProviderId:
+      name: provider_id
+      in: path
+      required: true
+      schema:
+        type: string
+    ModelId:
+      name: model_id
+      in: path
+      required: true
+      schema:
+        type: string
+    AccountId:
+      name: account_id
+      in: path
+      required: true
+      schema:
+        type: string
+    KeyId:
+      name: key_id
+      in: path
+      required: true
+      schema:
+        type: string
+    BridgeTokenId:
+      name: token_id
+      in: path
+      required: true
+      schema:
+        type: string
+  responses:
+    Unauthorized:
+      description: Missing, malformed, or unknown proxy key (REQ-003) or management token (REQ-006).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotFound:
+      description: The referenced resource does not exist.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"

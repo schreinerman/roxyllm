@@ -1,0 +1,673 @@
+<!DOCTYPE html>
+<!--
+  llmproxy operator Web UI (REQ-006, Task #0012).
+
+  Single self-contained page: inline CSS + vanilla JS, no framework, no
+  external assets (supply-chain surface is zero - STD-001/STD-004).
+  The page carries NO configuration data: everything is loaded from the
+  operator-authenticated /api/v1 management API (ADR-0002). The operator
+  enters the management token in the login bar; it is kept in
+  sessionStorage only (never localStorage, never a cookie, never a URL
+  parameter) and sent as a Bearer header on every API call.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>llmproxy - configuration</title>
+<style>
+  :root {
+    --bg: #10141a; --panel: #1a212b; --panel2: #212a36; --border: #2e3947;
+    --text: #e6ebf2; --muted: #93a1b3; --accent: #4da3ff; --accent2: #2c7fe0;
+    --ok: #3fb96f; --warn: #d9a13c; --err: #e05c5c; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { position: sticky; top: 0; z-index: 5; background: var(--panel);
+           border-bottom: 1px solid var(--border); padding: 10px 20px;
+           display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  header h1 { font-size: 18px; margin: 0 16px 0 0; }
+  header h1 .sub { color: var(--muted); font-weight: 400; font-size: 13px; }
+  nav { display: flex; gap: 4px; flex-wrap: wrap; }
+  nav a { color: var(--muted); text-decoration: none; padding: 4px 10px;
+          border-radius: 6px; font-size: 14px; }
+  nav a:hover { color: var(--text); background: var(--panel2); }
+  #loginbar { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+  #loginbar input { width: 260px; }
+  main { max-width: 1100px; margin: 0 auto; padding: 20px; }
+  section { background: var(--panel); border: 1px solid var(--border);
+            border-radius: 10px; padding: 16px 20px; margin-bottom: 20px; }
+  section > h2 { margin: 0 0 4px; font-size: 17px; }
+  section > p.hint { margin: 0 0 14px; color: var(--muted); font-size: 13px; }
+  h3 { font-size: 15px; margin: 18px 0 8px; }
+  label { display: block; font-size: 13px; color: var(--muted); margin: 8px 0 2px; }
+  input, select { background: var(--panel2); color: var(--text); border: 1px solid var(--border);
+                  border-radius: 6px; padding: 7px 9px; font: inherit; width: 100%; }
+  input[type=checkbox] { width: auto; }
+  input:focus, select:focus { outline: 1px solid var(--accent); }
+  button { background: var(--accent2); color: #fff; border: 0; border-radius: 6px;
+           padding: 8px 14px; font: inherit; font-size: 14px; cursor: pointer; }
+  button:hover { background: var(--accent); }
+  button.small { padding: 4px 10px; font-size: 13px; }
+  button.danger { background: #7c2d2d; }
+  button.danger:hover { background: var(--err); }
+  button.ghost { background: transparent; border: 1px solid var(--border); color: var(--muted); }
+  button.ghost:hover { color: var(--text); border-color: var(--muted); }
+  form.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+  form.row > div { flex: 1 1 160px; }
+  form.row > button { flex: 0 0 auto; margin-bottom: 1px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 8px; }
+  th, td { text-align: left; padding: 7px 9px; border-bottom: 1px solid var(--border);
+           vertical-align: top; }
+  th { color: var(--muted); font-weight: 500; font-size: 13px; }
+  td .actions { display: flex; gap: 6px; flex-wrap: wrap; }
+  code, .mono { font-family: var(--mono); font-size: 13px; }
+  .badge { display: inline-block; padding: 1px 8px; border-radius: 10px;
+           font-size: 12px; border: 1px solid var(--border); color: var(--muted); }
+  .badge.ok { color: var(--ok); border-color: var(--ok); }
+  .badge.warn { color: var(--warn); border-color: var(--warn); }
+  .muted { color: var(--muted); }
+  .error { color: var(--err); }
+  #status { font-size: 13px; min-width: 120px; }
+  #status.ok { color: var(--ok); }
+  #status.err { color: var(--err); }
+  #locked-note { background: var(--panel); border: 1px solid var(--border);
+                 border-left: 4px solid var(--warn); border-radius: 8px;
+                 padding: 12px 16px; margin-bottom: 20px; color: var(--muted); }
+  .card { background: var(--panel2); border: 1px solid var(--border); border-radius: 8px;
+          padding: 12px 14px; margin-top: 12px; }
+  .card h4 { margin: 0 0 6px; font-size: 14px; }
+  .checks { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 6px 0; }
+  .checks label { display: flex; align-items: center; gap: 6px; margin: 0;
+                  color: var(--text); font-size: 14px; }
+  .keypanel { border: 1px solid var(--warn); border-radius: 8px; padding: 12px 14px;
+              margin-top: 12px; background: rgba(217, 161, 60, 0.08); }
+  .keypanel .row { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+  .keypanel input { font-family: var(--mono); }
+  details { margin-top: 8px; }
+  details summary { cursor: pointer; color: var(--accent); font-size: 14px; }
+  .paramform { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end;
+               background: var(--panel2); border: 1px solid var(--border);
+               border-radius: 8px; padding: 10px 12px; margin-top: 8px; }
+  .paramform > div { flex: 1 1 150px; }
+  footer { color: var(--muted); font-size: 12px; text-align: center; padding: 10px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>llmproxy <span class="sub">operator configuration</span></h1>
+  <nav id="nav" hidden>
+    <a href="#providers">Providers</a>
+    <a href="#accounts">Accounts</a>
+    <a href="#keys">Proxy keys</a>
+    <a href="#openconfig">openconfig.json</a>
+  </nav>
+  <div id="loginbar">
+    <input id="token" type="password" placeholder="Management token"
+           autocomplete="off" aria-label="Management token">
+    <button id="login">Log in</button>
+    <button id="logout" class="ghost" hidden>Log out</button>
+    <span id="status"></span>
+  </div>
+</header>
+
+<main>
+  <div id="locked-note" hidden>
+    Locked. Enter the management token (environment variable
+    <code>LLMPROXY_MANAGEMENT_TOKEN</code> of the proxy process, ADR-0002)
+    to load the configuration. Without a valid token every configuration
+    request is rejected with 401 - the proxy is secure by default.
+  </div>
+
+  <!-- Providers (REQ-001, REQ-002) -->
+  <section id="providers" hidden>
+    <h2>Providers</h2>
+    <p class="hint">Register LLM providers, scan their models and set model
+    parameters. Provider credentials are write-only: stored, never shown again.</p>
+    <form id="provider-form" class="row">
+      <div>
+        <label for="p-type">Type</label>
+        <select id="p-type" required></select>
+      </div>
+      <div>
+        <label for="p-name">Name</label>
+        <input id="p-name" required placeholder="e.g. Studio Ollama">
+      </div>
+      <div>
+        <label for="p-url">Base URL</label>
+        <input id="p-url" required placeholder="http://127.0.0.1:11434">
+      </div>
+      <div>
+        <label for="p-cred">Credential (optional, write-only)</label>
+        <input id="p-cred" type="password" autocomplete="new-password">
+      </div>
+      <button type="submit">Register provider</button>
+    </form>
+    <div id="provider-list"></div>
+  </section>
+
+  <!-- Accounts (REQ-004) -->
+  <section id="accounts" hidden>
+    <h2>Accounts</h2>
+    <p class="hint">An account binds a provider/model selection; proxy keys
+    belong to an account and only reach what the account selects (HARD-004).
+    An empty selection reaches nothing.</p>
+    <form id="account-form" class="row">
+      <div>
+        <label for="a-name">Account name</label>
+        <input id="a-name" required placeholder="e.g. team-a">
+      </div>
+      <button type="submit">Create account</button>
+    </form>
+    <div id="account-list"></div>
+  </section>
+
+  <!-- Proxy keys (REQ-003, REQ-004) -->
+  <section id="keys" hidden>
+    <h2>Proxy keys</h2>
+    <p class="hint">Clients authenticate at the proxy with these keys. A key
+    is delivered EXACTLY ONCE at creation - only its hash is stored and it
+    is never shown again.</p>
+    <form id="key-form" class="row">
+      <div>
+        <label for="k-account">Account</label>
+        <select id="k-account" required></select>
+      </div>
+      <div>
+        <label for="k-label">Label (optional)</label>
+        <input id="k-label" placeholder="e.g. laptop">
+      </div>
+      <button type="submit">Create proxy key</button>
+      <div style="flex:0 0 auto">
+        <label for="k-filter">Filter by account</label>
+        <select id="k-filter"><option value="">all accounts</option></select>
+      </div>
+    </form>
+    <div id="key-created" class="keypanel" hidden></div>
+    <div id="key-list"></div>
+  </section>
+
+  <!-- openconfig.json download (REQ-005) -->
+  <section id="openconfig" hidden>
+    <h2>openconfig.json download</h2>
+    <p class="hint">Download the ready-to-use opencode configuration for an
+    account. The export is authenticated with a PROXY key (not the
+    management token) and contains that key plus the account's reachable
+    models. Use a key created above - it is pre-filled here.</p>
+    <form id="oc-form" class="row">
+      <div style="flex:3 1 320px">
+        <label for="oc-key">Proxy key (for the account to export)</label>
+        <input id="oc-key" class="mono" required placeholder="sk-...">
+      </div>
+      <button type="submit">Download openconfig.json</button>
+    </form>
+    <p id="oc-status" class="hint"></p>
+  </section>
+
+  <footer>llmproxy - single proxy endpoint in front of heterogeneous LLM
+  providers. Management API: <code>/api/v1</code> (operator token,
+  ADR-0002).</footer>
+</main>
+
+<script>
+"use strict";
+
+/* The seven built-in provider type slugs (REQ-001). The adapter registry
+   is extensible; custom types can still be registered via the CLI or API. */
+const PROVIDER_TYPES = ["omlx", "ollama", "mtplx", "vmlx", "llama-cpp", "lm-studio", "vllm"];
+const MODALITIES = ["text", "image", "audio", "video"];
+const TOKEN_KEY = "llmproxy_mgmt_token";
+
+const state = {
+  token: sessionStorage.getItem(TOKEN_KEY) || "",
+  providers: [],
+  accounts: [],
+  keys: [],
+  modelsByProvider: {},   // provider_id -> [ModelPublic]
+  lastKey: "",            // plaintext key of the most recent creation (session only)
+};
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g,
+  (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+
+function setStatus(msg, kind) {
+  const el = $("status");
+  el.textContent = msg || "";
+  el.className = kind || "";
+}
+
+/* --- API access ------------------------------------------------------- */
+
+async function api(method, path, body) {
+  const headers = { "Authorization": "Bearer " + state.token };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  const res = await fetch(path, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (res.status === 401) {
+    lock("management token missing or invalid");
+    throw new Error("unauthenticated");
+  }
+  if (res.status === 204) return null;
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    const detail = data && data.detail ? data.detail : ("HTTP " + res.status);
+    throw new Error(detail);
+  }
+  return data;
+}
+
+/* --- Login / lock (ADR-0002: dedicated management token) --------------- */
+
+function unlock() {
+  $("nav").hidden = false;
+  $("locked-note").hidden = true;
+  for (const id of ["providers", "accounts", "keys", "openconfig"]) $(id).hidden = false;
+  $("logout").hidden = false;
+  $("login").hidden = true;
+  $("token").hidden = true;
+}
+
+function lock(message) {
+  state.token = "";
+  sessionStorage.removeItem(TOKEN_KEY);
+  $("nav").hidden = true;
+  $("locked-note").hidden = false;
+  for (const id of ["providers", "accounts", "keys", "openconfig"]) $(id).hidden = true;
+  $("logout").hidden = true;
+  $("login").hidden = false;
+  $("token").hidden = false;
+  if (message) setStatus(message, "err");
+}
+
+async function login() {
+  const token = $("token").value.trim();
+  if (!token) { setStatus("enter the management token", "err"); return; }
+  state.token = token;
+  try {
+    await refreshAll();
+    sessionStorage.setItem(TOKEN_KEY, token);
+    $("token").value = "";
+    setStatus("logged in", "ok");
+    unlock();
+  } catch (err) {
+    if (err.message !== "unauthenticated") setStatus(err.message, "err");
+  }
+}
+
+/* --- Rendering --------------------------------------------------------- */
+
+function modelRefCheckbox(provider, model, checked) {
+  return '<label><input type="checkbox" class="sel-model" value="' + esc(model.ref) +
+    '" data-provider="' + esc(provider.id) + '"' + (checked ? " checked" : "") + "> " +
+    esc(model.display_name || model.ref) + "</label>";
+}
+
+async function loadModels(providerId) {
+  state.modelsByProvider[providerId] = await api("GET",
+    "/api/v1/providers/" + encodeURIComponent(providerId) + "/models");
+  return state.modelsByProvider[providerId];
+}
+
+function renderProviders() {
+  const root = $("provider-list");
+  if (!state.providers.length) {
+    root.innerHTML = '<p class="muted">No providers registered yet.</p>';
+    return;
+  }
+  root.innerHTML = "";
+  for (const p of state.providers) {
+    const card = document.createElement("div");
+    card.className = "card";
+    const models = state.modelsByProvider[p.id];
+    card.innerHTML =
+      "<h4>" + esc(p.name) + " <span class=\"badge\">" + esc(p.type) + "</span> " +
+      (p.credential_set ? '<span class="badge ok">credential set</span>'
+                        : '<span class="badge warn">no credential</span>') + "</h4>" +
+      '<div class="muted mono">' + esc(p.base_url) + " &middot; id " + esc(p.id) + "</div>" +
+      '<div class="actions" style="margin-top:8px">' +
+      '<button class="small" data-act="scan">Scan models</button>' +
+      '<button class="small ghost" data-act="models">Show models</button>' +
+      '<button class="small danger" data-act="remove">Unregister</button></div>' +
+      '<div class="model-area"></div>';
+    const area = card.querySelector(".model-area");
+    card.querySelector('[data-act=scan]').addEventListener("click", async () => {
+      try {
+        const results = await api("POST",
+          "/api/v1/providers/" + encodeURIComponent(p.id) + "/models/scan");
+        state.modelsByProvider[p.id] = results.map((r) => r.model);
+        renderModels(area, p, results);
+        setStatus("scan: " + results.length + " model(s) for " + p.name, "ok");
+      } catch (err) { setStatus("scan failed: " + err.message, "err"); }
+    });
+    card.querySelector('[data-act=models]').addEventListener("click", async () => {
+      try {
+        const list = models || (await loadModels(p.id));
+        renderModels(area, p, list.map((m) => ({ model: m, detected_fields: [],
+          missing_fields: [], auto_detected: m.auto_detected })));
+      } catch (err) { setStatus(err.message, "err"); }
+    });
+    card.querySelector('[data-act=remove]').addEventListener("click", async () => {
+      if (!confirm("Unregister provider " + p.name + "? Its models and credential are removed.")) return;
+      try {
+        await api("DELETE", "/api/v1/providers/" + encodeURIComponent(p.id));
+        delete state.modelsByProvider[p.id];
+        await refreshAll();
+        setStatus("provider unregistered", "ok");
+      } catch (err) { setStatus(err.message, "err"); }
+    });
+    root.appendChild(card);
+    if (models) renderModels(area, p, models.map((m) => ({ model: m,
+      detected_fields: [], missing_fields: [], auto_detected: m.auto_detected })));
+  }
+}
+
+function renderModels(area, provider, scanResults) {
+  if (!scanResults.length) {
+    area.innerHTML = '<p class="muted">No models stored for this provider - run a scan.</p>';
+    return;
+  }
+  let html = "<table><tr><th>Model</th><th>Input</th><th>Output</th><th>Attach</th>" +
+    "<th>Context</th><th>Output limit</th><th>Source</th><th></th></tr>";
+  for (const r of scanResults) {
+    const m = r.model;
+    html += "<tr><td class=\"mono\">" + esc(m.ref) +
+      (r.missing_fields.length ? ' <span class="badge warn">manual: ' +
+        esc(r.missing_fields.join(", ")) + "</span>" : "") + "</td>" +
+      "<td>" + esc(m.input_modalities.join(", ")) + "</td>" +
+      "<td>" + esc(m.output_modalities.join(", ")) + "</td>" +
+      "<td>" + (m.attachment ? "yes" : "no") + "</td>" +
+      "<td>" + (m.context_limit ?? "-") + "</td>" +
+      "<td>" + (m.output_limit ?? "-") + "</td>" +
+      "<td>" + (r.auto_detected ? "auto" : "manual") + "</td>" +
+      '<td><button class="small ghost" data-act="params" data-model="' + esc(m.model_id) +
+      '">Parameters</button></td></tr>' +
+      '<tr class="param-row" hidden><td colspan="8"></td></tr>';
+  }
+  html += "</table>";
+  area.innerHTML = html;
+  area.querySelectorAll("[data-act=params]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const modelId = btn.dataset.model;
+      const row = btn.closest("tr").nextElementSibling;
+      if (!row.hidden) { row.hidden = true; return; }
+      area.querySelectorAll(".param-row").forEach((r) => { r.hidden = true; });
+      row.hidden = false;
+      renderParamForm(row.querySelector("td"), provider,
+        scanResults.find((r) => r.model.model_id === modelId).model);
+    });
+  });
+}
+
+function renderParamForm(td, provider, m) {
+  const cb = (list, name, selected) => MODALITIES.map((mod) =>
+    '<label><input type="checkbox" name="' + name + '" value="' + mod + '"' +
+    (selected.includes(mod) ? " checked" : "") + "> " + mod + "</label>").join("");
+  td.innerHTML =
+    '<div class="paramform">' +
+    "<div><label>Input modalities</label><div class=\"checks\">" +
+    cb(null, "in", m.input_modalities) + "</div></div>" +
+    "<div><label>Output modalities</label><div class=\"checks\">" +
+    cb(null, "out", m.output_modalities) + "</div></div>" +
+    '<div><label>Attachment</label><div class="checks"><label><input type="checkbox" name="att"' +
+    (m.attachment ? " checked" : "") + "> supports attachments</label></div></div>" +
+    '<div><label>Context limit</label><input name="ctx" type="number" min="1" value="' +
+    (m.context_limit ?? "") + '"></div>' +
+    '<div><label>Output limit</label><input name="outlimit" type="number" min="1" value="' +
+    (m.output_limit ?? "") + '"></div>' +
+    '<button class="small" data-act="save-params">Save parameters</button></div>';
+  td.querySelector("[data-act=save-params]").addEventListener("click", async () => {
+    const form = td.querySelector(".paramform");
+    const values = (name) => Array.from(form.querySelectorAll('input[name="' + name +
+      '"]:checked')).map((el) => el.value);
+    const num = (name) => {
+      const v = form.querySelector('[name="' + name + '"]').value;
+      return v === "" ? null : Number(v);
+    };
+    try {
+      await api("PATCH", "/api/v1/providers/" + encodeURIComponent(provider.id) +
+        "/models/" + encodeURIComponent(m.model_id), {
+        input_modalities: values("in"),
+        output_modalities: values("out"),
+        attachment: form.querySelector('[name=att]').checked,
+        context_limit: num("ctx"),
+        output_limit: num("outlimit"),
+      });
+      await loadModels(provider.id);
+      renderProviders();
+      setStatus("parameters saved for " + m.ref, "ok");
+    } catch (err) { setStatus("save failed: " + err.message, "err"); }
+  });
+}
+
+function renderAccounts() {
+  const root = $("account-list");
+  if (!state.accounts.length) {
+    root.innerHTML = '<p class="muted">No accounts yet.</p>';
+    return;
+  }
+  root.innerHTML = "";
+  for (const a of state.accounts) {
+    const card = document.createElement("div");
+    card.className = "card";
+    const selProviders = new Set(a.provider_ids);
+    const selModels = new Set(a.model_refs);
+    // Model checkboxes for ALL providers (a model is only reachable when
+    // its provider is selected as well - enforced server-side, HARD-004).
+    let modelChecks = "";
+    for (const p of state.providers) {
+      const models = state.modelsByProvider[p.id] || [];
+      modelChecks += models.length
+        ? models.map((m) => modelRefCheckbox(p, m, selModels.has(m.ref))).join("")
+        : '<span class="muted">' + esc(p.name) + ": no models scanned yet</span>";
+    }
+    card.innerHTML =
+      "<h4>" + esc(a.name) + ' <span class="muted mono">' + esc(a.id) + "</span></h4>" +
+      '<div style="margin:6px 0"><strong>Providers</strong><div class="checks">' +
+      state.providers.map((p) =>
+        '<label><input type="checkbox" class="sel-provider" value="' + esc(p.id) + '"' +
+        (selProviders.has(p.id) ? " checked" : "") + "> " + esc(p.name) + "</label>").join("") +
+      "</div></div>" +
+      '<div style="margin:6px 0"><strong>Models</strong><div class="checks">' +
+      (modelChecks || '<span class="muted">select providers first</span>') + "</div></div>" +
+      '<div class="actions">' +
+      '<button class="small" data-act="save">Save selection</button>' +
+      '<button class="small danger" data-act="remove">Delete account</button></div>';
+    card.querySelector('[data-act=save]').addEventListener("click", async () => {
+      const providerIds = Array.from(card.querySelectorAll(".sel-provider:checked"))
+        .map((el) => el.value);
+      const modelRefs = Array.from(card.querySelectorAll(".sel-model:checked"))
+        .map((el) => el.value);
+      try {
+        await api("PUT", "/api/v1/accounts/" + encodeURIComponent(a.id) + "/selection",
+          { provider_ids: providerIds, model_refs: modelRefs });
+        await refreshAll();
+        setStatus("selection saved for " + a.name, "ok");
+      } catch (err) { setStatus("save failed: " + err.message, "err"); }
+    });
+    card.querySelector('[data-act=remove]').addEventListener("click", async () => {
+      if (!confirm("Delete account " + a.name + "? Its proxy keys are revoked.")) return;
+      try {
+        await api("DELETE", "/api/v1/accounts/" + encodeURIComponent(a.id));
+        await refreshAll();
+        setStatus("account deleted", "ok");
+      } catch (err) { setStatus(err.message, "err"); }
+    });
+    root.appendChild(card);
+  }
+}
+
+function renderKeys() {
+  const filter = $("k-filter").value;
+  const rows = state.keys.filter((k) => !filter || k.account_id === filter);
+  const root = $("key-list");
+  if (!rows.length) {
+    root.innerHTML = '<p class="muted">No proxy keys' + (filter ? " for this account" : "") + ".</p>";
+    return;
+  }
+  let html = "<table><tr><th>Key ID</th><th>Account</th><th>Label</th><th>Created</th><th></th></tr>";
+  for (const k of rows) {
+    const account = state.accounts.find((a) => a.id === k.account_id);
+    html += "<tr><td class=\"mono\">" + esc(k.key_id) + "</td><td>" +
+      esc(account ? account.name : k.account_id) + "</td><td>" + esc(k.label) +
+      "</td><td>" + esc(new Date(k.created_at).toLocaleString()) + "</td>" +
+      '<td><button class="small danger" data-key="' + esc(k.key_id) +
+      '">Revoke</button></td></tr>';
+  }
+  root.innerHTML = html + "</table>";
+  root.querySelectorAll("[data-key]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      if (!confirm("Revoke this proxy key? Clients using it lose access immediately.")) return;
+      try {
+        await api("DELETE", "/api/v1/keys/" + encodeURIComponent(btn.dataset.key));
+        await refreshAll();
+        setStatus("key revoked", "ok");
+      } catch (err) { setStatus(err.message, "err"); }
+    });
+  });
+}
+
+function showCreatedKey(created) {
+  state.lastKey = created.api_key;
+  $("oc-key").value = created.api_key;
+  const panel = $("key-created");
+  panel.hidden = false;
+  panel.innerHTML =
+    "<strong>Proxy key created - delivered EXACTLY ONCE.</strong> " +
+    "Copy it now: only its hash is stored and it is never shown again." +
+    '<div class="row"><input class="mono" readonly value="' + esc(created.api_key) + '">' +
+    '<button class="small" id="copy-key">Copy</button></div>';
+  panel.querySelector("#copy-key").addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(created.api_key);
+      setStatus("key copied", "ok");
+    } catch (err) { setStatus("copy failed - select the key manually", "err"); }
+  });
+}
+
+/* --- Data loading ------------------------------------------------------- */
+
+async function refreshAll() {
+  const [providers, accounts, keys] = await Promise.all([
+    api("GET", "/api/v1/providers"),
+    api("GET", "/api/v1/accounts"),
+    api("GET", "/api/v1/keys"),
+  ]);
+  state.providers = providers;
+  state.accounts = accounts;
+  state.keys = keys;
+  // Load stored models of every provider (for the account selection editor).
+  state.modelsByProvider = {};
+  await Promise.all(providers.map(async (p) => {
+    try { state.modelsByProvider[p.id] = await loadModels(p.id); }
+    catch (err) { state.modelsByProvider[p.id] = []; }
+  }));
+  renderProviders();
+  renderAccounts();
+  renderKeys();
+  // Key/account selects.
+  $("k-account").innerHTML = accounts.map((a) =>
+    '<option value="' + esc(a.id) + '">' + esc(a.name) + "</option>").join("");
+  $("k-filter").innerHTML = '<option value="">all accounts</option>' + accounts.map((a) =>
+    '<option value="' + esc(a.id) + '">' + esc(a.name) + "</option>").join("");
+}
+
+/* --- Event wiring -------------------------------------------------------- */
+
+$("login").addEventListener("click", login);
+$("token").addEventListener("keydown", (e) => { if (e.key === "Enter") login(); });
+$("logout").addEventListener("click", () => { lock(); setStatus("logged out"); });
+
+$("p-type").innerHTML = PROVIDER_TYPES.map((t) =>
+  '<option value="' + esc(t) + '">' + esc(t) + "</option>").join("");
+
+$("provider-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const body = {
+    type: $("p-type").value,
+    name: $("p-name").value.trim(),
+    base_url: $("p-url").value.trim(),
+  };
+  const credential = $("p-cred").value;
+  if (credential) body.credential = credential;
+  try {
+    await api("POST", "/api/v1/providers", body);
+    $("provider-form").reset();
+    await refreshAll();
+    setStatus("provider registered", "ok");
+  } catch (err) { setStatus("register failed: " + err.message, "err"); }
+});
+
+$("account-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try {
+    await api("POST", "/api/v1/accounts", { name: $("a-name").value.trim() });
+    $("account-form").reset();
+    await refreshAll();
+    setStatus("account created", "ok");
+  } catch (err) { setStatus("create failed: " + err.message, "err"); }
+});
+
+$("key-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const body = { account_id: $("k-account").value, label: $("k-label").value.trim() };
+  try {
+    const created = await api("POST", "/api/v1/keys", body);
+    $("key-form").reset();
+    await refreshAll();
+    showCreatedKey(created);
+    setStatus("proxy key created", "ok");
+  } catch (err) { setStatus("key creation failed: " + err.message, "err"); }
+});
+
+$("k-filter").addEventListener("change", renderKeys);
+
+$("oc-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const key = $("oc-key").value.trim();
+  const statusEl = $("oc-status");
+  statusEl.textContent = "";
+  try {
+    const res = await fetch("/openconfig.json", {
+      headers: { "Authorization": "Bearer " + key },
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => null);
+      throw new Error(data && data.detail ? data.detail : ("HTTP " + res.status));
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "openconfig.json";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    statusEl.textContent = "openconfig.json downloaded (account-scoped, contains the key above).";
+  } catch (err) {
+    statusEl.textContent = "download failed: " + err.message;
+    statusEl.className = "error";
+  }
+});
+
+/* --- Startup: try the stored session token ------------------------------ */
+
+(async function init() {
+  if (!state.token) { lock(); return; }
+  try {
+    await refreshAll();
+    unlock();
+  } catch (err) {
+    if (err.message !== "unauthenticated") setStatus(err.message, "err");
+  }
+})();
+</script>
+</body>
+</html>

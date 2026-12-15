@@ -1,0 +1,10 @@
+# Runtime dependencies of llmproxy - exact pins (MAInu BeST python.md).
+pydantic==2.14.4
+# HTTP client for provider adapters / model discovery (Task #0003; planned in PROJECT.md Decisions).
+httpx==0.29.0
+# HTTP proxy surface + ASGI server (Task #0004; planned in PROJECT.md Decisions).
+fastapi==0.168.0
+uvicorn==0.56.0
+# WebSocket client of the llm-proxy-bridge CLI (Task #0015); the server side
+# uses the starlette WebSocket support that ships with FastAPI - no extra dep.
+websockets==17.4

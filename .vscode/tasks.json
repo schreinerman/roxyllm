@@ -1,0 +1,183 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Project: Install",
+      "type": "shell",
+      "command": "bash install.sh",
+      "windows": {
+        "command": "wsl bash install.sh"
+      },
+      "group": {
+        "kind": "build",
+        "isDefault": false
+      },
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Project: Build",
+      "type": "shell",
+      "command": "bash build.sh",
+      "windows": {
+        "command": "wsl bash build.sh"
+      },
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Project: Run",
+      "type": "shell",
+      "command": "bash run.sh",
+      "windows": {
+        "command": "wsl bash run.sh"
+      },
+      "group": "test",
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Project: Test",
+      "type": "shell",
+      "command": ".venv/bin/python -m pytest",
+      "windows": {
+        "command": "wsl .venv/bin/python -m pytest"
+      },
+      "group": {
+        "kind": "test",
+        "isDefault": true
+      },
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Project: Lint",
+      "type": "shell",
+      "command": ".venv/bin/python -m ruff check .",
+      "windows": {
+        "command": "wsl .venv/bin/python -m ruff check ."
+      },
+      "group": "test",
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Project: Security Check (local)",
+      "type": "shell",
+      "command": "python3 scripts/security-check-local.py",
+      "windows": {
+        "command": "wsl python3 scripts/security-check-local.py"
+      },
+      "group": "test",
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Project: Serve (proxy server)",
+      "type": "shell",
+      "command": "bash run.sh serve --port 8000",
+      "windows": {
+        "command": "wsl bash run.sh serve --port 8000"
+      },
+      "group": "test",
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Project: Web UI Smoke Test (browser)",
+      "type": "shell",
+      "command": "python3 scripts/webui-browser-smoke.py",
+      "windows": {
+        "command": "wsl python3 scripts/webui-browser-smoke.py"
+      },
+      "options": {
+        "cwd": "${workspaceFolder}/project"
+      },
+      "group": "test",
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Project: Bridge Token Add (llmproxy bridge add)",
+      "type": "shell",
+      "command": ".venv/bin/python -m llmproxy bridge add --label ${input:bridgeLabel}",
+      "windows": {
+        "command": "wsl .venv/bin/python -m llmproxy bridge add --label ${input:bridgeLabel}"
+      },
+      "group": "test",
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Project: Bridge Run (llm-proxy-bridge)",
+      "type": "shell",
+      "command": ".venv/bin/llm-proxy-bridge -u ${input:bridgeProxyUrl} --token-env ${input:bridgeTokenEnv} -p ${input:bridgeProviderUrl}",
+      "windows": {
+        "command": "wsl .venv/bin/llm-proxy-bridge -u ${input:bridgeProxyUrl} --token-env ${input:bridgeTokenEnv} -p ${input:bridgeProviderUrl}"
+      },
+      "group": "test",
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated"
+      },
+      "problemMatcher": []
+    }
+  ],
+  "inputs": [
+    {
+      "id": "bridgeLabel",
+      "type": "promptString",
+      "description": "Label for the new bridge token (shown once, hash-only storage)",
+      "default": "laptop"
+    },
+    {
+      "id": "bridgeProxyUrl",
+      "type": "promptString",
+      "description": "Proxy URL (http:// or https://; https gives the encrypted wss:// channel)",
+      "default": "http://127.0.0.1:8000"
+    },
+    {
+      "id": "bridgeTokenEnv",
+      "type": "promptString",
+      "description": "Environment variable holding the bridge token (recommended over -t: the token never appears in argv)",
+      "default": "LLMPROXY_BRIDGE_TOKEN"
+    },
+    {
+      "id": "bridgeProviderUrl",
+      "type": "promptString",
+      "description": "LOCAL provider URL the bridge serves",
+      "default": "http://127.0.0.1:8000/"
+    }
+  ]
+}

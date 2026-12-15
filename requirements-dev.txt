@@ -1,0 +1,16 @@
+# Development dependencies of llmproxy - exact pins (MAInu BeST python.md).
+# Installed by install.sh; used by the CI pipelines (lint, test, security).
+-r requirements.txt
+
+# Lint / format
+ruff==0.17.7
+
+# Tests
+pytest==9.2.0
+
+# Security (dependency audit) and pipeline validation
+pip-audit==2.10.1
+yamllint==1.38.0
+
+# OpenAPI contract tests (Task #0004, governance P-002)
+PyYAML==6.0.4

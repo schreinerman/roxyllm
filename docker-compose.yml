@@ -1,0 +1,46 @@
+# llmproxy docker compose stack (Task #0014) - deployment on a test server.
+# Secrets (management token, ADR-0002) come ONLY from the environment or a
+# .env file next to this compose file - never from this file itself
+# (MAInu BeST docker.md, HARD-003 / REQ-100, STD-001).
+
+name: llmproxy
+
+services:
+  llmproxy:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    # Versioned tag, never "latest" alone (MAInu BeST docker.md, STD-005 supply chain).
+    image: llmproxy:0.1.0
+    container_name: llmproxy
+    restart: unless-stopped
+    environment:
+      LLMPROXY_DATA_DIR: /data
+      # Fail fast with a clear message when the operator has not set a token;
+      # without one every management request answers 401 (secure by default).
+      LLMPROXY_MANAGEMENT_TOKEN: ${LLMPROXY_MANAGEMENT_TOKEN:?set LLMPROXY_MANAGEMENT_TOKEN in .env (see .env.example)}
+    ports:
+      - "${LLMPROXY_PORT:-8000}:8000"
+    volumes:
+      # Named volume for the persistent data dir (config.json + secrets.json).
+      - llmproxy-data:/data
+    networks:
+      - llmproxy-net
+    healthcheck:
+      # urlopen raises on any non-2xx/3xx status -> non-zero exit -> unhealthy.
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    # Explicit resource limits (MAInu BeST docker.md).
+    mem_limit: 512m
+    cpus: "1.0"
+    security_opt:
+      - no-new-privileges:true
+
+networks:
+  llmproxy-net:
+
+volumes:
+  llmproxy-data:

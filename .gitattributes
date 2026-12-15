@@ -1,0 +1,7 @@
+# Enforce LF line endings for all text files on all platforms.
+# This prevents CR/LF corruption when Windows users clone the repo
+# and work inside WSL2 / Dev Containers.
+* text=auto eol=lf
+
+# Windows batch files must keep CRLF or they break on Windows.
+*.bat text eol=crlf

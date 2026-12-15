@@ -1,0 +1,158 @@
+# Azure DevOps Pipeline - llmproxy (Python)
+# Adapted from MAInu/templates/pipelines/azure-pipelines.yml (governance STD-003).
+# DevSecOps (STD-005): secret scan, SAST, SBOM + dependency scan, IaC scan on
+# every PR and main build. Secrets come from Azure Key Vault / Variable Groups
+# only, never from this file.
+#
+# Before committing:
+#   1. Create an Environment named 'staging' in Azure DevOps Pipelines > Environments
+#   2. Replace the deploy step with the actual deployment task
+
+trigger:
+  branches:
+    include:
+      - main
+
+pr:
+  branches:
+    include:
+      - main
+
+pool:
+  vmImage: ubuntu-latest
+
+variables:
+  PYTHON_VERSION: '3.13'
+  PIP_CACHE_DIR: $(Pipeline.Workspace)/.cache/pip
+
+stages:
+  - stage: CI
+    displayName: 'Lint, Test & Build'
+    jobs:
+      - job: Lint
+        displayName: 'Lint'
+        steps:
+          - task: UsePythonVersion@0
+            displayName: 'Use Python $(PYTHON_VERSION)'
+            inputs:
+              versionSpec: $(PYTHON_VERSION)
+
+          - task: Cache@2
+            displayName: 'Cache pip packages'
+            inputs:
+              key: 'pip | "$(Agent.OS)" | requirements-dev.txt'
+              restoreKeys: 'pip | "$(Agent.OS)"'
+              path: $(PIP_CACHE_DIR)
+
+          - script: python -m pip install -r requirements-dev.txt
+            displayName: 'Install dependencies'
+            env:
+              PIP_CACHE_DIR: $(PIP_CACHE_DIR)
+
+          - script: python -m ruff check .
+            displayName: 'Ruff lint'
+
+      - job: Test
+        displayName: 'Unit Tests'
+        dependsOn: Lint
+        steps:
+          - task: UsePythonVersion@0
+            displayName: 'Use Python $(PYTHON_VERSION)'
+            inputs:
+              versionSpec: $(PYTHON_VERSION)
+
+          - task: Cache@2
+            displayName: 'Cache pip packages'
+            inputs:
+              key: 'pip | "$(Agent.OS)" | requirements-dev.txt'
+              restoreKeys: 'pip | "$(Agent.OS)"'
+              path: $(PIP_CACHE_DIR)
+
+          - script: python -m pip install -r requirements-dev.txt
+            displayName: 'Install dependencies'
+            env:
+              PIP_CACHE_DIR: $(PIP_CACHE_DIR)
+
+          - script: python -m pytest --junitxml=$(Common.TestResultsDirectory)/test-results.xml
+            displayName: 'Run tests'
+
+          - task: PublishTestResults@2
+            condition: succeededOrFailed()
+            displayName: 'Publish test results'
+            inputs:
+              testResultsFormat: JUnit
+              testResultsFiles: '$(Common.TestResultsDirectory)/test-results.xml'
+
+      - job: Build
+        displayName: 'Build'
+        dependsOn: Test
+        steps:
+          - task: UsePythonVersion@0
+            displayName: 'Use Python $(PYTHON_VERSION)'
+            inputs:
+              versionSpec: $(PYTHON_VERSION)
+
+          - script: bash build.sh
+            displayName: 'Build (byte-compile)'
+
+      - job: Security
+        displayName: 'Dependency Audit'
+        dependsOn: Lint
+        steps:
+          - task: UsePythonVersion@0
+            displayName: 'Use Python $(PYTHON_VERSION)'
+            inputs:
+              versionSpec: $(PYTHON_VERSION)
+
+          - script: python -m pip install -r requirements-dev.txt
+            displayName: 'Install dependencies'
+
+          - script: pip-audit -r requirements.txt
+            displayName: 'pip-audit'
+
+      # --- DevSecOps (governance STD-005). Pin images by digest for releases. ---
+      - job: DevSecOps
+        displayName: 'Secrets, SAST, SBOM, SCA, IaC'
+        steps:
+          - checkout: self
+            fetchDepth: 0
+
+          - script: docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.21.2 detect --source /repo --no-banner --redact
+            displayName: 'Secret scan (gitleaks)'
+
+          - script: docker run --rm -v "$PWD:/src" -w /src semgrep/semgrep semgrep scan --config auto --error --severity ERROR
+            displayName: 'SAST (semgrep)'
+
+          - script: docker run --rm -v "$PWD:/app" ghcr.io/cyclonedx/cdxgen:latest -r /app -o /app/bom.cdx.json --spec-version 1.6
+            displayName: 'SBOM (CycloneDX)'
+
+          - script: docker run --rm -v "$PWD:/src" anchore/grype:v0.84.0 sbom:/src/bom.cdx.json --fail-on high
+            displayName: 'Dependency scan (grype)'
+
+          - script: docker run --rm -v "$PWD:/src" aquasec/trivy:0.57.0 config --exit-code 1 --severity HIGH,CRITICAL /src
+            displayName: 'IaC scan (trivy)'
+
+          - task: PublishPipelineArtifact@1
+            displayName: 'Publish SBOM'
+            inputs:
+              targetPath: bom.cdx.json
+              artifact: sbom
+
+          # Optional DAST (web service / API): OWASP ZAP baseline against a test
+          # deployment once the proxy HTTP surface exists (Task #0004).
+          # - script: docker run --rm ghcr.io/zaproxy/zaproxy:stable zap-baseline.py -t https://staging.example.com
+
+  - stage: CD
+    displayName: 'Deploy'
+    dependsOn: CI
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    jobs:
+      - deployment: DeployStaging
+        displayName: 'Deploy to Staging'
+        environment: staging
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - script: echo "Replace this step with the actual deployment command"
+                  displayName: 'Deploy'
