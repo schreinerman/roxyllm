@@ -19,6 +19,8 @@ Endpoints (all authenticated, HARD-002):
 - ``DELETE /api/v1/keys/{key_id}``                    - proxy key revoke (REQ-003/004)
 - ``GET/POST /api/v1/bridges``                        - bridge token list/create (Task #0015)
 - ``DELETE /api/v1/bridges/{token_id}``               - bridge token revoke (Task #0015)
+- ``GET /api/v1/status``                              - status snapshot for the Web UI
+  status page: diagram nodes + client activity per token endpoint (Task #0020)
 
 Authentication (REQ-006, ADR-0002): the management surface authenticates
 the OPERATOR with a dedicated management token (``LLMPROXY_MANAGEMENT_TOKEN``
@@ -67,6 +69,8 @@ from llmproxy.providers import (
     ProviderRegistry,
     UnknownProviderTypeError,
 )
+from llmproxy.proxy.activity import ClientActivityTracker
+from llmproxy.proxy.status import StatusSnapshot, build_status
 from llmproxy.storage.models import Account, Modality, ModelInfo, Provider
 from llmproxy.storage.store import ConfigStore, SecretsStore, StorageError, hash_proxy_key
 
@@ -304,15 +308,21 @@ def build_management_router(
     bridge_service: BridgeService,
     bridge_registry: BridgeRegistry,
     client_factory: Callable[[], httpx.Client] | None = None,
+    activity: ClientActivityTracker | None = None,
 ) -> APIRouter:
     """Build the management router over the existing app services.
 
     Reuses ``ProviderRegistry`` / ``AccountService`` / ``ModelDiscovery``
     (no logic duplication); ``client_factory`` is injectable for tests
-    (stub providers) exactly like in ``create_app``.
+    (stub providers) exactly like in ``create_app``. ``activity`` is the
+    shared client activity tracker of the status endpoint (Task #0020);
+    when omitted (e.g. a standalone management router in a test) the
+    status endpoint reports zero client activity.
     """
     router = APIRouter(prefix="/api/v1")
     require_operator = _require_operator(auth)
+    if activity is None:
+        activity = ClientActivityTracker()
 
     def _provider_public(provider: Provider) -> ProviderPublic:
         return ProviderPublic(
@@ -740,5 +750,28 @@ def build_management_router(
         # path on the next request). The provider record survives.
         bridge_registry.disconnect(token_id)
         return Response(status_code=204)
+
+    # --- Status snapshot (Task #0020) -----------------------------------------
+
+    @router.get(
+        "/status",
+        response_model=StatusSnapshot,
+        operation_id="getStatus",
+        summary="Status snapshot for the Web UI status page (Task #0020)",
+    )
+    def get_status(
+        _: Annotated[None, Depends(require_operator)],
+    ) -> StatusSnapshot:
+        """The status page data: diagram nodes + client activity per token.
+
+        The snapshot carries NO key material - never a plaintext key, not
+        even the hash, and no provider credential (HARD-003, REQ-100);
+        client identities are only exposed as counts. The builder
+        refreshes the config store first, so changes made by the CLI in
+        another process are visible without a restart - the Web UI polls
+        this endpoint and re-renders as soon as ``config_fingerprint``
+        changes (auto-update on config change).
+        """
+        return build_status(config=config, secrets=secrets, activity=activity)
 
     return router

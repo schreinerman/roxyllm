@@ -27,9 +27,22 @@ from pathlib import Path
 
 import pytest
 
-# <repo root>/project/tests/integration/<this file>
-REPO_ROOT = Path(__file__).resolve().parents[3]
-SCRIPT = REPO_ROOT / "project" / "scripts" / "run-web-preview.py"
+
+# Layout-independent discovery (Task #0022): the suite runs both in the
+# MAInu workspace (<repo>/project/tests/integration/) and in the standalone
+# GitLab repo (<repo>/tests/integration/), so walk up to the ancestor that
+# holds scripts/run-web-preview.py instead of hardcoding a depth.
+def _find_script() -> Path:
+    here = Path(__file__).resolve()
+    for candidate in here.parents:
+        script = candidate / "scripts" / "run-web-preview.py"
+        if script.is_file():
+            return script
+    raise AssertionError("scripts/run-web-preview.py not found above the test file")
+
+
+SCRIPT = _find_script()
+PROJECT_ROOT = SCRIPT.parents[1]
 
 
 def _load_preview_script():
@@ -50,7 +63,10 @@ def _free_port() -> int:
 def test_llmproxy_module_registered():
     module = _load_preview_script()
     entry = module.MODULES["llmproxy"]
-    assert entry["dir"] == "project"
+    # Task #0022: "dir" is layout-dependent ("project" in the MAInu
+    # workspace, "." in the standalone repo) but must always resolve to
+    # the project root that holds pyproject.toml.
+    assert (module.ROOT / entry["dir"]).resolve() == PROJECT_ROOT
     command = entry["command"]
     assert "{python}" in command
     assert command[command.index("{python}") + 1: command.index("{python}") + 4] == [
@@ -65,9 +81,9 @@ def test_llmproxy_module_registered():
     assert command[command.index("--web-port") + 1] == "{port}"
     # Readiness probe targets the Web UI (the root path is not routed).
     assert entry["path"] == "/ui"
-    # Isolated project data dir, git-ignored (project/var/).
+    # Isolated project data dir, git-ignored (var/ under the project root).
     data_dir = Path(entry["env"]["LLMPROXY_DATA_DIR"])
-    assert data_dir == module.ROOT / "project" / "var" / "llmproxy"
+    assert data_dir == PROJECT_ROOT / "var" / "llmproxy"
 
 
 def test_preview_starts_and_stops_proxy(tmp_path):
@@ -78,7 +94,7 @@ def test_preview_starts_and_stops_proxy(tmp_path):
     env["PREVIEW_FILE"] = str(marker)
     proc = subprocess.Popen(
         [sys.executable, str(SCRIPT), "llmproxy"],
-        cwd=REPO_ROOT,
+        cwd=PROJECT_ROOT,
         env=env,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,

@@ -92,6 +92,37 @@
                border-radius: 8px; padding: 10px 12px; margin-top: 8px; }
   .paramform > div { flex: 1 1 150px; }
   footer { color: var(--muted); font-size: 12px; text-align: center; padding: 10px; }
+  /* Status page (Task #0020): interactive node diagram + client table. */
+  #graph-wrap { overflow: auto; border: 1px solid var(--border); border-radius: 8px;
+                background: var(--panel2); margin-top: 10px; }
+  #graph { display: block; touch-action: none; }
+  #graph .edge { fill: none; stroke: var(--border); stroke-width: 1.5; }
+  #graph .edge.selects { stroke-dasharray: 5 4; }
+  #graph .edge.reaches { stroke-dasharray: 2 4; }
+  #graph .edge.hl { stroke: var(--accent); stroke-width: 2.5; }
+  #graph .edge.dim { stroke: var(--border); opacity: 0.25; }
+  #graph .node { cursor: grab; }
+  #graph .node:active { cursor: grabbing; }
+  #graph .node rect { fill: var(--panel); stroke: var(--border); stroke-width: 1.5; rx: 8; }
+  #graph .node.provider rect { stroke: #7a5fc0; }
+  #graph .node.model rect { stroke: #2c7fe0; }
+  #graph .node.account rect { stroke: #3fb96f; }
+  #graph .node.key rect { stroke: #d9a13c; }
+  #graph .node.sel rect { stroke-width: 3; stroke: var(--accent); }
+  #graph .node.dim { opacity: 0.3; }
+  #graph .node text { fill: var(--text); font: 13px system-ui, sans-serif;
+                      pointer-events: none; }
+  #graph .node text.sub { fill: var(--muted); font-size: 11px; }
+  #graph .colhead { fill: var(--muted); font: 600 12px system-ui, sans-serif;
+                    text-transform: uppercase; letter-spacing: 0.06em; }
+  #status-meta { color: var(--muted); font-size: 13px; margin-top: 6px; }
+  #node-detail { margin-top: 12px; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 8px;
+            color: var(--muted); font-size: 12px; }
+  .legend span::before { content: ""; display: inline-block; width: 10px; height: 10px;
+                         border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+  .legend .lp::before { background: #7a5fc0; } .legend .lm::before { background: #2c7fe0; }
+  .legend .la::before { background: #3fb96f; } .legend .lk::before { background: #d9a13c; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -104,6 +135,7 @@
     <a href="#accounts">Accounts</a>
     <a href="#keys">Proxy keys</a>
     <a href="#openconfig">openconfig.json</a>
+    <a href="#status-page">Status</a>
   </nav>
   <div id="loginbar">
     <input id="token" type="password" placeholder="Management token"
@@ -207,6 +239,28 @@
     <p id="oc-status" class="hint"></p>
   </section>
 
+  <!-- Status page (Task #0020): live connection diagram + client counts -->
+  <section id="status-page" hidden>
+    <h2>Status</h2>
+    <p class="hint">Live connection map: which tokens, accounts, models and
+    providers are connected. Click a node to highlight its connections,
+    drag nodes to rearrange. The page refreshes automatically every few
+    seconds and updates as soon as the configuration changes - also when
+    the change was made by the CLI in another process.</p>
+    <div id="status-meta" class="mono"></div>
+    <div id="graph-wrap"><svg id="graph"></svg></div>
+    <div class="legend">
+      <span class="lp">Providers</span><span class="lm">Models</span>
+      <span class="la">Accounts</span><span class="lk">Tokens (proxy keys)</span>
+      <span>solid = owns / uses &middot; dashed = selection / reachable</span>
+    </div>
+    <div id="node-detail" class="card" hidden></div>
+    <h3>Token endpoints - connected clients</h3>
+    <p class="hint">How many clients are connected to each proxy key
+    endpoint (distinct clients seen within the activity window).</p>
+    <div id="client-table"></div>
+  </section>
+
   <footer>llmproxy - single proxy endpoint in front of heterogeneous LLM
   providers. Management API: <code>/api/v1</code> (operator token,
   ADR-0002).</footer>
@@ -228,6 +282,13 @@ const state = {
   keys: [],
   modelsByProvider: {},   // provider_id -> [ModelPublic]
   lastKey: "",            // plaintext key of the most recent creation (session only)
+  // Status page (Task #0020):
+  status: null,           // last /api/v1/status snapshot
+  statusPrev: "",         // JSON of the last snapshot without generated_at
+  statusTimer: null,      // auto-refresh interval handle
+  graphPos: {},           // node id -> {x, y} (survives re-renders)
+  selectedNode: null,     // node id of the highlighted node (or null)
+  dragging: false,        // true while a node is dragged (pauses auto re-render)
 };
 
 const $ = (id) => document.getElementById(id);
@@ -268,18 +329,20 @@ async function api(method, path, body) {
 function unlock() {
   $("nav").hidden = false;
   $("locked-note").hidden = true;
-  for (const id of ["providers", "accounts", "keys", "openconfig"]) $(id).hidden = false;
+  for (const id of ["providers", "accounts", "keys", "openconfig", "status-page"]) $(id).hidden = false;
   $("logout").hidden = false;
   $("login").hidden = true;
   $("token").hidden = true;
+  startStatusPolling();
 }
 
 function lock(message) {
   state.token = "";
   sessionStorage.removeItem(TOKEN_KEY);
+  stopStatusPolling();
   $("nav").hidden = true;
   $("locked-note").hidden = false;
-  for (const id of ["providers", "accounts", "keys", "openconfig"]) $(id).hidden = true;
+  for (const id of ["providers", "accounts", "keys", "openconfig", "status-page"]) $(id).hidden = true;
   $("logout").hidden = true;
   $("login").hidden = false;
   $("token").hidden = false;
@@ -577,6 +640,297 @@ async function refreshAll() {
   $("k-filter").innerHTML = '<option value="">all accounts</option>' + accounts.map((a) =>
     '<option value="' + esc(a.id) + '">' + esc(a.name) + "</option>").join("");
 }
+
+/* --- Status page (Task #0020) ------------------------------------------
+   Live snapshot of the connection graph (providers / models / accounts /
+   tokens) plus the client activity of every token endpoint. Auto-refresh:
+   poll GET /api/v1/status every STATUS_POLL_MS; the server refreshes its
+   config store before answering, so the snapshot also reflects changes
+   made by the CLI in another process. The diagram re-renders as soon as
+   the payload changes (config_fingerprint or client counts). */
+
+const STATUS_POLL_MS = 5000;
+const NODE_W = 200, NODE_H = 48, COL_X = [16, 250, 484, 718], ROW_H = 60, PAD_T = 34;
+const SVG_W = 934;
+const COL_NAMES = ["Providers", "Models", "Accounts", "Tokens"];
+
+function startStatusPolling() {
+  stopStatusPolling();
+  pollStatus();
+  state.statusTimer = setInterval(pollStatus, STATUS_POLL_MS);
+}
+
+function stopStatusPolling() {
+  if (state.statusTimer !== null) { clearInterval(state.statusTimer); state.statusTimer = null; }
+}
+
+async function pollStatus() {
+  let data;
+  try {
+    data = await api("GET", "/api/v1/status");
+  } catch (err) {
+    if (err.message !== "unauthenticated") $("status-meta").textContent = "status failed: " + err.message;
+    return;
+  }
+  state.status = data;
+  const fingerprint = JSON.stringify({ ...data, generated_at: null });
+  const changed = fingerprint !== state.statusPrev;
+  state.statusPrev = fingerprint;
+  renderStatusMeta(data);
+  renderClientTable(data);
+  // Re-render the diagram when the data changed - but never while the
+  // operator is dragging a node (the drag keeps its own positions; the
+  // next poll re-renders once the drag is over).
+  if (changed && !state.dragging) renderGraph(data);
+}
+
+function renderStatusMeta(data) {
+  const updated = new Date().toLocaleTimeString();
+  $("status-meta").textContent =
+    "Updated " + updated + " (auto-refresh every " + (STATUS_POLL_MS / 1000) + " s) - config " +
+    data.config_fingerprint.slice(0, 12) + " - " + data.providers.length + " providers, " +
+    data.models.length + " models, " + data.accounts.length + " accounts, " +
+    data.keys.length + " tokens, " + data.clients.active_total + " active client(s)";
+}
+
+/* Node/edge assembly from the snapshot (the server sends nodes with
+   their relation fields; the diagram derives the edges). */
+function graphData(data) {
+  const nodes = [];
+  for (const p of data.providers) {
+    nodes.push({ id: "p:" + p.id, kind: "provider", col: 0, label: p.name,
+      sub: p.type + (p.credential_set ? "" : " - no credential") });
+  }
+  for (const m of data.models) {
+    nodes.push({ id: "m:" + m.ref, kind: "model", col: 1,
+      label: m.display_name || m.model_id, sub: m.model_id });
+  }
+  for (const a of data.accounts) {
+    nodes.push({ id: "a:" + a.id, kind: "account", col: 2, label: a.name,
+      sub: a.provider_ids.length + " provider(s) selected" });
+  }
+  for (const k of data.keys) {
+    const acc = data.accounts.find((a) => a.id === k.account_id);
+    nodes.push({ id: "k:" + k.key_id, kind: "key", col: 3,
+      label: k.label || ("key " + k.key_id.slice(0, 8)),
+      sub: (acc ? acc.name : k.account_id) + " - " + k.clients_active + " client(s)" });
+  }
+  const edges = [];
+  for (const m of data.models) edges.push({ from: "p:" + m.provider_id, to: "m:" + m.ref, kind: "owns" });
+  for (const a of data.accounts) {
+    for (const pid of a.provider_ids) edges.push({ from: "a:" + a.id, to: "p:" + pid, kind: "selects" });
+  }
+  for (const k of data.keys) edges.push({ from: "k:" + k.key_id, to: "a:" + k.account_id, kind: "uses" });
+  // Reachable-model edges are drawn only for the selected account (they
+  // would clutter the default view): dashed account -> model lines.
+  if (state.selectedNode && state.selectedNode.startsWith("a:")) {
+    const acc = data.accounts.find((a) => "a:" + a.id === state.selectedNode);
+    if (acc) {
+      for (const m of data.models) {
+        if (acc.provider_ids.includes(m.provider_id) &&
+            (!acc.model_refs.length || acc.model_refs.includes(m.ref))) {
+          edges.push({ from: "a:" + acc.id, to: "m:" + m.ref, kind: "reaches" });
+        }
+      }
+    }
+  }
+  return { nodes, edges };
+}
+
+function layoutPositions(nodes) {
+  // Deterministic default layout (column per kind, stacked rows);
+  // operator drags override positions, which survive re-renders.
+  const perCol = [0, 0, 0, 0];
+  for (const n of nodes) {
+    if (!state.graphPos[n.id]) {
+      state.graphPos[n.id] = { x: COL_X[n.col], y: PAD_T + perCol[n.col] * ROW_H };
+    }
+    perCol[n.col] += 1;
+  }
+  let height = PAD_T;
+  for (const pos of Object.values(state.graphPos)) height = Math.max(height, pos.y + NODE_H + 16);
+  return Math.max(height, 140);
+}
+
+function truncate(s, n) { return s.length > n ? s.slice(0, n - 1) + "…" : s; }
+
+function renderGraph(data) {
+  const svg = $("graph");
+  const { nodes, edges } = graphData(data);
+  if (!nodes.length) {
+    svg.setAttribute("viewBox", "0 0 " + SVG_W + " 90");
+    svg.setAttribute("width", SVG_W);
+    svg.setAttribute("height", 90);
+    svg.innerHTML = '<text class="colhead" x="16" y="40">No configuration yet - ' +
+      'register a provider, create an account and a proxy key.</text>';
+    $("node-detail").hidden = true;
+    return;
+  }
+  const height = layoutPositions(nodes);
+  svg.setAttribute("viewBox", "0 0 " + SVG_W + " " + height);
+  svg.setAttribute("width", SVG_W);
+  svg.setAttribute("height", height);
+
+  // Highlight set: the selected node plus its direct neighbours.
+  let highlight = null;
+  if (state.selectedNode && nodes.some((n) => n.id === state.selectedNode)) {
+    highlight = new Set([state.selectedNode]);
+    for (const e of edges) {
+      if (e.from === state.selectedNode) highlight.add(e.to);
+      if (e.to === state.selectedNode) highlight.add(e.from);
+    }
+  }
+
+  let out = "";
+  for (let c = 0; c < 4; c++) {
+    out += '<text class="colhead" x="' + (COL_X[c] + 4) + '" y="18">' + COL_NAMES[c] + "</text>";
+  }
+  for (const e of edges) {
+    const from = state.graphPos[e.from], to = state.graphPos[e.to];
+    if (!from || !to) continue;
+    const sx = from.x + NODE_W, sy = from.y + NODE_H / 2;
+    const tx = to.x, ty = to.y + NODE_H / 2;
+    const dx = Math.max(30, Math.abs(tx - sx) / 2);
+    const cls = "edge " + e.kind +
+      (highlight ? (e.from === state.selectedNode || e.to === state.selectedNode ? " hl" : " dim") : "");
+    out += '<path class="' + cls + '" d="M ' + sx + " " + sy + " C " + (sx + dx) + " " + sy +
+      ", " + (tx - dx) + " " + ty + ", " + tx + " " + ty + '"/>';
+  }
+  for (const n of nodes) {
+    const pos = state.graphPos[n.id];
+    const cls = "node " + n.kind +
+      (state.selectedNode === n.id ? " sel" : "") +
+      (highlight && !highlight.has(n.id) ? " dim" : "");
+    out += '<g class="' + cls + '" data-node="' + esc(n.id) + '" transform="translate(' +
+      pos.x + " " + pos.y + ')">' +
+      '<rect width="' + NODE_W + '" height="' + NODE_H + '" rx="8"/>' +
+      '<text x="12" y="20">' + esc(truncate(n.label, 26)) + "</text>" +
+      '<text class="sub" x="12" y="37">' + esc(truncate(n.sub, 34)) + "</text></g>";
+  }
+  svg.innerHTML = out;
+  renderNodeDetail(data, nodes);
+}
+
+function accountAllows(acc, m) {
+  // Same semantics as Account.allows server-side (HARD-004).
+  if (!acc.provider_ids.includes(m.provider_id)) return false;
+  if (acc.model_refs.length) return acc.model_refs.includes(m.ref);
+  return true;
+}
+
+function renderNodeDetail(data, nodes) {
+  const panel = $("node-detail");
+  const node = nodes.find((n) => n.id === state.selectedNode);
+  if (!node) { panel.hidden = true; return; }
+  panel.hidden = false;
+  let html = "";
+  if (node.kind === "provider") {
+    const p = data.providers.find((x) => "p:" + x.id === node.id);
+    html = "<h4>Provider: " + esc(p.name) + "</h4><div class=\"muted\">type " + esc(p.type) +
+      " - " + p.model_count + " model(s) - credential " +
+      (p.credential_set ? "set" : "NOT set") + "</div>";
+  } else if (node.kind === "model") {
+    const m = data.models.find((x) => "m:" + x.ref === node.id);
+    const users = data.accounts.filter((a) => accountAllows(a, m)).length;
+    html = "<h4>Model: " + esc(m.display_name || m.model_id) + "</h4><div class=\"muted mono\">" +
+      esc(m.ref) + "</div><div class=\"muted\">reachable for " + users + " account(s)</div>";
+  } else if (node.kind === "account") {
+    const a = data.accounts.find((x) => "a:" + x.id === node.id);
+    const reachable = data.models.filter((m) => accountAllows(a, m)).length;
+    const tokens = data.keys.filter((k) => k.account_id === a.id).length;
+    html = "<h4>Account: " + esc(a.name) + "</h4><div class=\"muted\">" + a.provider_ids.length +
+      " provider(s) selected - " + reachable + " reachable model(s) - " + tokens +
+      " token(s). Model references: " + (a.model_refs.length ? esc(a.model_refs.join(", "))
+        : "all models of the selected providers") + "</div>";
+  } else {
+    const k = data.keys.find((x) => "k:" + x.key_id === node.id);
+    const acc = data.accounts.find((a) => a.id === k.account_id);
+    html = "<h4>Token endpoint: " + esc(k.label || k.key_id) + "</h4><div class=\"muted\">account " +
+      esc(acc ? acc.name : k.account_id) + " - <strong>" + k.clients_active +
+      " client(s) connected</strong> (activity window " + data.clients.window_seconds +
+      " s) - " + k.requests_total + " request(s) total - last seen " +
+      (k.last_seen ? esc(new Date(k.last_seen).toLocaleString()) : "never") + "</div>";
+  }
+  panel.innerHTML = html;
+}
+
+function renderClientTable(data) {
+  const root = $("client-table");
+  if (!data.keys.length) {
+    root.innerHTML = '<p class="muted">No proxy keys yet - clients connect ' +
+      'with the keys created under "Proxy keys".</p>';
+    return;
+  }
+  let html = "<table><tr><th>Token</th><th>Account</th><th>Clients connected</th>" +
+    "<th>Requests total</th><th>Last seen</th></tr>";
+  for (const k of data.keys) {
+    const acc = data.accounts.find((a) => a.id === k.account_id);
+    html += "<tr><td>" + esc(k.label || ("key " + k.key_id.slice(0, 8))) +
+      ' <span class="muted mono">' + esc(k.key_id.slice(0, 8)) + "</span></td><td>" +
+      esc(acc ? acc.name : k.account_id) + '</td><td><span class="badge ' +
+      (k.clients_active > 0 ? "ok" : "") + '">' + k.clients_active + "</span></td><td>" +
+      k.requests_total + "</td><td>" +
+      (k.last_seen ? esc(new Date(k.last_seen).toLocaleString()) : "never") + "</td></tr>";
+  }
+  html += "</table>" + '<p class="muted">Total: ' + data.clients.active_total +
+    " active client connection(s) over all token endpoints.</p>";
+  root.innerHTML = html;
+}
+
+/* Node interaction: click = highlight connections, drag = rearrange. */
+(function wireGraph() {
+  const svg = $("graph");
+  let drag = null; // { id, offsetX, offsetY, moved }
+
+  function svgPoint(evt) {
+    const rect = svg.getBoundingClientRect();
+    const vb = svg.viewBox.baseVal;
+    return {
+      x: vb.x + (evt.clientX - rect.left) * (vb.width || 1) / (rect.width || 1),
+      y: vb.y + (evt.clientY - rect.top) * (vb.height || 1) / (rect.height || 1),
+    };
+  }
+
+  svg.addEventListener("pointerdown", (evt) => {
+    const g = evt.target.closest("[data-node]");
+    if (!g || !state.status) return;
+    const id = g.dataset.node;
+    const pos = state.graphPos[id];
+    if (!pos) return;
+    const point = svgPoint(evt);
+    drag = { id, offsetX: point.x - pos.x, offsetY: point.y - pos.y, moved: false };
+    svg.setPointerCapture(evt.pointerId);
+  });
+
+  svg.addEventListener("pointermove", (evt) => {
+    if (!drag) return;
+    const point = svgPoint(evt);
+    const x = Math.max(0, point.x - drag.offsetX);
+    const y = Math.max(0, point.y - drag.offsetY);
+    const pos = state.graphPos[drag.id];
+    if (Math.abs(x - pos.x) > 3 || Math.abs(y - pos.y) > 3) drag.moved = true;
+    if (!drag.moved) return;
+    state.dragging = true;
+    pos.x = x; pos.y = y;
+    if (state.status) renderGraph(state.status);
+  });
+
+  svg.addEventListener("pointerup", (evt) => {
+    if (!drag) return;
+    const wasDrag = drag.moved;
+    const id = drag.id;
+    drag = null;
+    state.dragging = false;
+    try { svg.releasePointerCapture(evt.pointerId); } catch (err) { /* pointer gone */ }
+    if (!wasDrag) {
+      // Click: toggle the highlight of this node's connections.
+      state.selectedNode = state.selectedNode === id ? null : id;
+      if (state.status) renderGraph(state.status);
+    }
+  });
+
+  svg.addEventListener("pointercancel", () => { drag = null; state.dragging = false; });
+})();
 
 /* --- Event wiring -------------------------------------------------------- */
 

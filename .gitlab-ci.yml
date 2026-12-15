@@ -47,6 +47,11 @@ default:
         export DEPENDENCY_PROXY=""
       fi
     - python -m pip install --quiet -r requirements-dev.txt
+    # The integration tests start "python -m llmproxy" as a real process
+    # (Task #0022): the package itself must be installed, not just the
+    # dev requirements (pytest resolves the imports via pythonpath=src,
+    # subprocesses do not).
+    - python -m pip install --quiet -e .
 
 lint:
   stage: lint
@@ -97,6 +102,12 @@ sast:
   stage: security
   needs: []
   image: semgrep/semgrep
+  variables:
+    # The semgrep image sets SEMGREP_IN_DOCKER=1 and then insists on the
+    # official image's /src mount - which GitLab does not provide (the job
+    # fails with "Detected Docker environment without a code volume",
+    # Task #0022). Point semgrep at the GitLab checkout instead.
+    SEMGREP_SRC_DIRECTORY: $CI_PROJECT_DIR
   script:
     - semgrep scan --config auto --error --severity ERROR
 
@@ -116,11 +127,14 @@ sbom:
 sca:
   stage: security
   needs: [sbom]
-  image:
-    name: anchore/grype:v0.84.0
-    entrypoint: [""]
+  # STD-005 allows grype, trivy or OSV-Scanner for the SBOM scan. The
+  # grype image is distroless (no shell), so the docker executor cannot
+  # run the job at all ("exec: sh not found", Task #0022); the trivy
+  # image is proven on this runner (iac-scan). --ignore-unfixed gates on
+  # actionable (fixable) findings only - documented suppression reason.
+  image: aquasec/trivy:0.57.0
   script:
-    - grype sbom:bom.cdx.json --fail-on high
+    - trivy sbom bom.cdx.json --scanners vuln --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed
 
 iac-scan:
   stage: security

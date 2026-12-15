@@ -80,6 +80,7 @@ from llmproxy.providers.registry import (
     ProviderRegistry,
     default_adapter_registry,
 )
+from llmproxy.proxy.activity import ClientActivityTracker
 from llmproxy.proxy.forwarding import ForwardingError, RequestForwarder
 from llmproxy.proxy.management import ManagementAuth, build_management_router
 from llmproxy.proxy.openconfig import build_openconfig
@@ -127,6 +128,10 @@ class AppServices:
     forwarder: RequestForwarder
     bridge_registry: BridgeRegistry
     bridge_service: BridgeService
+    #: Live client activity per proxy key token endpoint (Task #0020).
+    #: Shared between both surfaces of a split-port deployment so the
+    #: status page (web interface) sees the clients of the proxy port.
+    activity: ClientActivityTracker
 
 
 def build_services(
@@ -136,13 +141,17 @@ def build_services(
     adapters: AdapterRegistry | None = None,
     client_factory: Callable[[], httpx.Client] | None = None,
     bridge_registry: BridgeRegistry | None = None,
+    activity: ClientActivityTracker | None = None,
 ) -> AppServices:
     """Build the service container shared by the proxy and web surfaces.
 
     Stores default to the data directory (``LLMPROXY_DATA_DIR``);
     ``client_factory`` is injectable for tests (stub providers);
     ``bridge_registry`` is injectable so both surfaces of a split-port
-    deployment share one live-connection registry (Task #0016).
+    deployment share one live-connection registry (Task #0016);
+    ``activity`` is injectable so both surfaces share one client
+    activity tracker (Task #0020 - the web interface's status page shows
+    the clients of the proxy port).
     """
     config = config if config is not None else ConfigStore()
     secrets = secrets if secrets is not None else SecretsStore()
@@ -153,6 +162,7 @@ def build_services(
     accounts = AccountService(config)
     bridge_registry = bridge_registry if bridge_registry is not None else BridgeRegistry()
     bridge_service = BridgeService(config)
+    activity = activity if activity is not None else ClientActivityTracker()
 
     def bridge_client_factory(provider_id: str) -> httpx.Client:
         """Relay client of a bridge provider (Task #0015).
@@ -184,6 +194,7 @@ def build_services(
         forwarder=forwarder,
         bridge_registry=bridge_registry,
         bridge_service=bridge_service,
+        activity=activity,
     )
 
 
@@ -196,6 +207,7 @@ def create_app(
     management_token: str | None = None,
     bridge_hello_timeout: float = HELLO_TIMEOUT,
     bridge_registry: BridgeRegistry | None = None,
+    activity: ClientActivityTracker | None = None,
     management: bool = True,
     webui: bool = True,
 ) -> FastAPI:
@@ -225,6 +237,7 @@ def create_app(
         adapters=adapters,
         client_factory=client_factory,
         bridge_registry=bridge_registry,
+        activity=activity,
     )
     config = services.config
     secrets = services.secrets
@@ -234,6 +247,7 @@ def create_app(
     forwarder = services.forwarder
     bridge_registry = services.bridge_registry
     bridge_service = services.bridge_service
+    activity = services.activity
 
     app = FastAPI(
         title="llmproxy",
@@ -253,8 +267,15 @@ def create_app(
 
     def _resolve_session(
         credentials: HTTPAuthorizationCredentials | None,
+        request: Request,
     ) -> AuthenticatedSession:
-        """Resolve the proxy key to its account or reject with 401 (REQ-003)."""
+        """Resolve the proxy key to its account or reject with 401 (REQ-003).
+
+        On success the client activity is recorded for the token endpoint
+        (Task #0020): the status page counts the clients connected to
+        every proxy key. Only the key ID and a privacy-safe client
+        fingerprint are stored - never key material (HARD-003).
+        """
         session = accounts.authenticate(credentials.credentials if credentials else None)
         if session is None:
             raise HTTPException(
@@ -262,19 +283,26 @@ def create_app(
                 detail="missing or invalid proxy key",
                 headers={"WWW-Authenticate": "Bearer"},
             )
+        activity.record(
+            session.key_record.key_id,
+            user_agent=request.headers.get("user-agent", ""),
+            client_host=request.client.host if request.client else "",
+        )
         return session
 
     def require_session(
         credentials: Annotated[
             HTTPAuthorizationCredentials | None, Security(_bearer_scheme)
         ],
+        request: Request,
     ) -> AuthenticatedSession:
-        return _resolve_session(credentials)
+        return _resolve_session(credentials, request)
 
     def require_export_request(
         credentials: Annotated[
             HTTPAuthorizationCredentials | None, Security(_bearer_scheme)
         ],
+        request: Request,
     ) -> ExportRequest:
         """Like ``require_session`` but also carries the client's own key.
 
@@ -283,7 +311,7 @@ def create_app(
         proxy key in the export. Only reachable after successful
         authentication, so ``credentials`` is guaranteed to be set.
         """
-        session = _resolve_session(credentials)
+        session = _resolve_session(credentials, request)
         return ExportRequest(session=session, api_key=credentials.credentials)
 
     @app.get("/health", summary="Liveness probe (no authentication)")
@@ -369,6 +397,7 @@ def create_app(
                 bridge_service=bridge_service,
                 bridge_registry=bridge_registry,
                 client_factory=client_factory,
+                activity=activity,
             )
         )
 

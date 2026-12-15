@@ -41,6 +41,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from llmproxy import __version__
 from llmproxy.bridge.registry import BridgeRegistry
 from llmproxy.providers.registry import AdapterRegistry
+from llmproxy.proxy.activity import ClientActivityTracker
 from llmproxy.proxy.management import ManagementAuth, build_management_router
 from llmproxy.proxy.openconfig import build_openconfig
 from llmproxy.proxy.server import build_services
@@ -79,6 +80,7 @@ def create_web_app(
     client_factory: Callable[[], httpx.Client] | None = None,
     management_token: str | None = None,
     bridge_registry: BridgeRegistry | None = None,
+    activity: ClientActivityTracker | None = None,
     proxy_port: int | None = None,
 ) -> FastAPI:
     """Build the llmproxy WEB INTERFACE app (Task #0016).
@@ -100,10 +102,12 @@ def create_web_app(
         adapters=adapters,
         client_factory=client_factory,
         bridge_registry=bridge_registry,
+        activity=activity,
     )
     config = services.config
     secrets = services.secrets
     accounts = services.accounts
+    activity = services.activity
 
     app = FastAPI(
         title="llmproxy web interface",
@@ -146,6 +150,14 @@ def create_web_app(
                 detail="missing or invalid proxy key",
                 headers={"WWW-Authenticate": "Bearer"},
             )
+        # The openconfig download is a token endpoint too: record the
+        # client activity for the status page (Task #0020). Key ID and a
+        # privacy-safe fingerprint only - never key material (HARD-003).
+        activity.record(
+            session.key_record.key_id,
+            user_agent=request.headers.get("user-agent", ""),
+            client_host=request.client.host if request.client else "",
+        )
         document = build_openconfig(
             account=session.account,
             models=config.list_models(),
@@ -171,6 +183,7 @@ def create_web_app(
             bridge_service=services.bridge_service,
             bridge_registry=services.bridge_registry,
             client_factory=client_factory,
+            activity=activity,
         )
     )
 

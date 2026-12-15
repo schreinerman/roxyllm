@@ -45,9 +45,31 @@ import time
 import urllib.request
 from pathlib import Path
 
-# <repo root>/project/scripts/run-web-preview.py
-ROOT = Path(__file__).resolve().parents[2]
 START_TIMEOUT_SECONDS = 120
+
+
+def _find_project_root() -> Path:
+    """Nearest ancestor holding the project's pyproject.toml. Works in both
+    layouts (Task #0022): MAInu workspace <repo>/project/scripts/... and
+    standalone GitLab repo <repo>/scripts/... ."""
+    here = Path(__file__).resolve()
+    for candidate in here.parents:
+        if (candidate / "pyproject.toml").is_file():
+            return candidate
+    return here.parents[1]
+
+
+def _find_repo_root(project_root: Path) -> Path:
+    """Git root at or above the project root: the MAInu workspace repo root
+    (project lives in <repo>/project) or the standalone repo root itself."""
+    for candidate in (project_root, *project_root.parents):
+        if (candidate / ".git").exists():
+            return candidate
+    return project_root
+
+
+PROJECT_ROOT = _find_project_root()
+ROOT = _find_repo_root(PROJECT_ROOT)
 
 
 def project_python() -> str:
@@ -55,7 +77,7 @@ def project_python() -> str:
     environment when it exists (POSIX and Windows layouts), else this
     interpreter (e.g. when the preview runs inside the project venv)."""
     for rel in (".venv/bin/python", ".venv/Scripts/python.exe"):
-        candidate = ROOT / "project" / rel
+        candidate = PROJECT_ROOT / rel
         if candidate.exists():
             return str(candidate)
     return sys.executable
@@ -74,13 +96,15 @@ MODULES = {
     # default); LLMPROXY_MANAGEMENT_TOKEN is inherited from the environment
     # when set - without it the Web UI stays locked (ADR-0002).
     "llmproxy": {
-        "dir": "project",
+        # Folder relative to the repo root (Task #0022): "project" in the
+        # MAInu workspace layout, "." in the standalone repo layout.
+        "dir": str(PROJECT_ROOT.relative_to(ROOT)),
         "command": [
             "{python}", "-m", "llmproxy", "serve",
             "--host", "{host}", "--port", "{port}", "--web-port", "{port}",
         ],
         "path": "/ui",
-        "env": {"LLMPROXY_DATA_DIR": str(ROOT / "project" / "var" / "llmproxy")},
+        "env": {"LLMPROXY_DATA_DIR": str(PROJECT_ROOT / "var" / "llmproxy")},
     },
 }
 

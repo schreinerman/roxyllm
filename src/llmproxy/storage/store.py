@@ -114,6 +114,47 @@ class ConfigStore:
         _ensure_private_dir(self.directory)
         self._path = self.directory / CONFIG_FILE_NAME
         self._data: dict[str, list[dict]] = self._load()
+        self._loaded_snapshot = self._file_snapshot()
+
+    def _file_snapshot(self) -> tuple[int, int] | None:
+        """(mtime_ns, size) of config.json, or None when it does not exist.
+
+        Change detector for ``refresh_if_changed`` (Task #0020): every
+        write by THIS process goes through ``_save`` (which updates the
+        snapshot), so a mismatch can only come from another process.
+        """
+        try:
+            stat = self._path.stat()
+        except OSError:
+            return None
+        return (stat.st_mtime_ns, stat.st_size)
+
+    def refresh_if_changed(self) -> bool:
+        """Reload config.json when another process changed it (Task #0020).
+
+        The store caches at construction (single-writer assumption); the
+        status page must however reflect configuration changes made by
+        the CLI in ANOTHER process. Compares the file snapshot taken at
+        the last load/save with the current one and reloads from disk on
+        a mismatch. Returns True when the in-memory data was reloaded.
+        """
+        current = self._file_snapshot()
+        if current == self._loaded_snapshot:
+            return False
+        self._data = self._load()
+        self._loaded_snapshot = current
+        return True
+
+    def fingerprint(self) -> str:
+        """SHA-256 hex digest of the current configuration (Task #0020).
+
+        Change token for the status page: the value changes as soon as
+        the configuration changes (after ``refresh_if_changed`` when the
+        change came from another process); the Web UI re-renders its
+        diagram when the fingerprint changes.
+        """
+        payload = json.dumps(self._data, sort_keys=True).encode("utf-8")
+        return hashlib.sha256(payload).hexdigest()
 
     def _load(self) -> dict[str, list[dict]]:
         if not self._path.exists():
@@ -129,6 +170,9 @@ class ConfigStore:
 
     def _save(self) -> None:
         _atomic_write_json(self._path, self._data)
+        # Keep the change-detector snapshot in sync with THIS process's
+        # writes (Task #0020): only foreign writes may trigger a reload.
+        self._loaded_snapshot = self._file_snapshot()
 
     # --- Providers (REQ-001) ------------------------------------------------
 

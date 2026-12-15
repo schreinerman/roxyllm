@@ -49,6 +49,7 @@ MANAGEMENT_OPERATION_IDS = frozenset(
         "listBridges",
         "createBridge",
         "revokeBridge",
+        "getStatus",
     }
 )
 

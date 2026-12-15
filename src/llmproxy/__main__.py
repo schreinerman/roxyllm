@@ -318,6 +318,7 @@ def _cmd_serve(args: argparse.Namespace) -> int:
     import uvicorn
 
     from llmproxy.bridge.registry import BridgeRegistry
+    from llmproxy.proxy.activity import ClientActivityTracker
     from llmproxy.proxy.server import create_app
     from llmproxy.proxy.webserver import create_web_app
     from llmproxy.storage.store import ConfigStore, SecretsStore
@@ -348,14 +349,19 @@ def _cmd_serve(args: argparse.Namespace) -> int:
 
     # One service container for both surfaces: the web interface shares
     # the stores, the caches and the live bridge registry with the proxy
-    # (a bridge token created in the Web UI is immediately usable).
+    # (a bridge token created in the Web UI is immediately usable). The
+    # client activity tracker is shared too (Task #0020): the status page
+    # on the web port counts the clients of the PROXY port's token
+    # endpoints (/v1/* and /openconfig.json).
     config = ConfigStore()
     secrets = SecretsStore()
     bridge_registry = BridgeRegistry()
+    activity = ClientActivityTracker()
     proxy_app = create_app(
         config=config,
         secrets=secrets,
         bridge_registry=bridge_registry,
+        activity=activity,
         management=False,
         webui=False,
     )
@@ -363,6 +369,7 @@ def _cmd_serve(args: argparse.Namespace) -> int:
         config=config,
         secrets=secrets,
         bridge_registry=bridge_registry,
+        activity=activity,
         proxy_port=args.port,
     )
     print(

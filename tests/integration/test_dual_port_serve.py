@@ -25,7 +25,19 @@ from pathlib import Path
 
 import pytest
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
+
+# Layout-independent project root (Task #0022): MAInu workspace
+# (<repo>/project/tests/integration/) or standalone GitLab repo
+# (<repo>/tests/integration/) - walk up to pyproject.toml.
+def _find_project_root() -> Path:
+    here = Path(__file__).resolve()
+    for candidate in here.parents:
+        if (candidate / "pyproject.toml").is_file():
+            return candidate
+    raise AssertionError("project root (pyproject.toml) not found above the test file")
+
+
+PROJECT_ROOT = _find_project_root()
 
 
 def _free_port() -> int:
@@ -66,7 +78,7 @@ def _serve_env(tmp_path: Path) -> dict[str, str]:
 def _run_serve(args: list[str], tmp_path: Path) -> subprocess.Popen:
     return subprocess.Popen(
         [sys.executable, "-m", "llmproxy", "serve", *args],
-        cwd=REPO_ROOT / "project",
+        cwd=PROJECT_ROOT,
         env=_serve_env(tmp_path),
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -184,7 +196,7 @@ def test_default_ports_documented() -> None:
     """The task defaults: proxy 8000, web 80 (help text of serve)."""
     result = subprocess.run(
         [sys.executable, "-m", "llmproxy", "serve", "--help"],
-        cwd=REPO_ROOT / "project",
+        cwd=PROJECT_ROOT,
         capture_output=True,
         text=True,
         timeout=30,

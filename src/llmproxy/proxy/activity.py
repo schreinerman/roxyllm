@@ -1,0 +1,119 @@
+"""Client activity tracking for the status page (Task #0020).
+
+The proxy is stateless HTTP: clients do not hold persistent connections,
+they authenticate per request with a proxy key (the "token endpoint").
+This tracker records, per proxy key, WHICH clients used it and how often
+- the status page (``GET /api/v1/status``, Task #0020) shows how many
+clients are connected to the token endpoints.
+
+Privacy and security design (HARD-003, REQ-100, STD-001):
+
+- A client is identified by a SHA-256 fingerprint of its User-Agent and
+  source address. Only COUNTS ever leave the process - the fingerprint
+  itself is never exposed by any endpoint, logged, or returned.
+- No key material is ever stored here: the tracker is keyed by the key
+  ID (a record id), never by the key hash or the plaintext key.
+- In-memory only, pruned to a recency window (default 300 s): a client
+  counts as "active" while it is seen within the window.
+
+Thread safety: requests are served from multiple threads (the forwarding
+runs in a thread pool), so every operation takes a lock.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import threading
+import time
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+
+#: A client counts as active while it was seen within this many seconds.
+ACTIVITY_WINDOW_SECONDS = 300.0
+
+
+@dataclass
+class _KeyActivity:
+    """In-memory activity of one proxy key token endpoint."""
+
+    requests_total: int = 0
+    last_seen: float = 0.0
+    # fingerprint -> last seen (epoch seconds); pruned to the window.
+    clients: dict[str, float] = field(default_factory=dict)
+
+
+class ClientActivityTracker:
+    """Per-token client activity counters (Task #0020, in memory only)."""
+
+    def __init__(self, window_seconds: float = ACTIVITY_WINDOW_SECONDS) -> None:
+        self.window_seconds = window_seconds
+        self._lock = threading.Lock()
+        self._data: dict[str, _KeyActivity] = {}
+
+    @staticmethod
+    def _fingerprint(user_agent: str, client_host: str) -> str:
+        """Privacy-safe client identity (never exposed, only counted)."""
+        raw = f"{user_agent}|{client_host}".encode("utf-8")
+        return hashlib.sha256(raw).hexdigest()[:16]
+
+    def record(
+        self,
+        key_id: str,
+        user_agent: str = "",
+        client_host: str = "",
+        now: float | None = None,
+    ) -> None:
+        """Record one authenticated request on a token endpoint.
+
+        Called by the proxy surface after successful proxy key
+        authentication. ``now`` is injectable for tests (epoch seconds).
+        """
+        moment = time.time() if now is None else now
+        fingerprint = self._fingerprint(user_agent, client_host)
+        with self._lock:
+            activity = self._data.setdefault(key_id, _KeyActivity())
+            activity.requests_total += 1
+            activity.last_seen = moment
+            activity.clients[fingerprint] = moment
+            self._prune_locked(moment)
+
+    def _prune_locked(self, now: float) -> None:
+        cutoff = now - self.window_seconds
+        for activity in self._data.values():
+            activity.clients = {
+                fp: seen for fp, seen in activity.clients.items() if seen >= cutoff
+            }
+
+    def stats(self, key_id: str, now: float | None = None) -> dict:
+        """Activity stats of one token endpoint (empty counters when unused).
+
+        Returns ``clients_active`` (distinct clients within the window),
+        ``requests_total`` and ``last_seen`` (aware UTC datetime or None).
+        """
+        moment = time.time() if now is None else now
+        with self._lock:
+            self._prune_locked(moment)
+            activity = self._data.get(key_id)
+            if activity is None:
+                return {"clients_active": 0, "requests_total": 0, "last_seen": None}
+            last_seen = (
+                datetime.fromtimestamp(activity.last_seen, tz=timezone.utc)
+                if activity.last_seen > 0
+                else None
+            )
+            return {
+                "clients_active": len(activity.clients),
+                "requests_total": activity.requests_total,
+                "last_seen": last_seen,
+            }
+
+    def active_total(self, now: float | None = None) -> int:
+        """Distinct active clients over all token endpoints (sum of counts).
+
+        The same client using two different keys counts once per key -
+        the status page shows the total number of client connections.
+        """
+        moment = time.time() if now is None else now
+        with self._lock:
+            self._prune_locked(moment)
+            return sum(len(activity.clients) for activity in self._data.values())

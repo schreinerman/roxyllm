@@ -261,8 +261,14 @@ paths:
         (input/output modalities, attachment, context/output limits).
         Only the account's selection is exported (HARD-004); no provider
         credential and no other key material is ever included (HARD-001,
-        HARD-003). An account that reaches no model gets an empty
-        provider object and no model entry. Served by the proxy port AND
+        HARD-003). An account that reaches no model gets empty provider
+        and providers objects and no model entry. The document carries
+        BOTH opencode config generations (Task #0017): the legacy
+        ``provider`` block (the format of the Task #0001 example, still
+        accepted by current opencode) and the V2-native ``providers``
+        block (the successor key of the latest opencode schema, with
+        ``package``/``settings``/``modelID``), so every opencode version
+        recognizes the exported providers. Served by the proxy port AND
         by the web interface (Task #0016): the web interface copy points
         the baseURL at the PROXY port, so a client that downloads the
         export through the Web UI is configured against the proxy.
@@ -750,6 +756,36 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+  /api/v1/status:
+    get:
+      operationId: getStatus
+      summary: "Status snapshot for the Web UI status page (Task #0020)"
+      description: >
+        The status snapshot behind the Web UI status page: the node data
+        of the interactive connection diagram (providers, their models,
+        accounts with their selections, proxy key tokens with their
+        accounts) plus the live client activity of every token endpoint
+        (``clients_active`` = distinct clients seen within the activity
+        window, ``requests_total``, ``last_seen``). ``config_fingerprint``
+        changes whenever the configuration changes - the store reloads
+        ``config.json`` when another process wrote it, so the snapshot
+        also reflects CLI changes made outside this server process. The
+        Web UI polls this endpoint and re-renders the diagram as soon as
+        the fingerprint changes. The payload carries NO key material:
+        never a plaintext key, not even a hash, and no provider
+        credential (only the ``credential_set`` boolean) (HARD-003,
+        REQ-100).
+      security:
+        - HTTPBearer: []
+      responses:
+        "200":
+          description: The status snapshot.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StatusSnapshot"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
 components:
   securitySchemes:
     HTTPBearer:
@@ -772,7 +808,7 @@ components:
           type: string
     OpenConfig:
       type: object
-      required: [$schema, provider]
+      required: [$schema, provider, providers]
       properties:
         $schema:
           type: string
@@ -785,9 +821,29 @@ components:
             reaches no model.
         provider:
           type: object
-          description: One block per provider with at least one reachable model.
+          description: >
+            One block per provider with at least one reachable model, in
+            the opencode config format of the Task #0001 example (V1:
+            ``npm`` + ``options``). The latest opencode schema marks this
+            key deprecated but still accepts it; the block is kept so
+            older opencode versions keep working (Task #0017).
           additionalProperties:
             $ref: "#/components/schemas/OpenConfigProvider"
+        providers:
+          type: object
+          description: >
+            The SAME providers and models in the opencode config format
+            V2 (Task #0017): the successor key of the latest opencode
+            schema - ``package`` instead of ``npm``, ``settings`` instead
+            of ``options``, and a per-model ``modelID`` carrying the FULL
+            reference <provider_id>/<model_id> (opencode sends it as the
+            request's model field, so the proxy routes unambiguously even
+            when the same model id exists on several reachable providers)
+            plus ``capabilities`` (input/output modalities).
+            Emitted alongside ``provider``; both blocks carry identical
+            provider/model keys, baseURL and apiKey.
+          additionalProperties:
+            $ref: "#/components/schemas/OpenConfigProviderV2"
     OpenConfigProvider:
       type: object
       required: [npm, name, options, models]
@@ -813,6 +869,71 @@ components:
           description: Keyed by the provider's own model id.
           additionalProperties:
             $ref: "#/components/schemas/OpenConfigModel"
+    OpenConfigProviderV2:
+      type: object
+      required: [name, package, settings, models]
+      properties:
+        name:
+          type: string
+          description: Display name of the provider.
+        package:
+          type: string
+          const: "@ai-sdk/openai-compatible"
+          description: The AI SDK package (opencode config format V2).
+        settings:
+          type: object
+          required: [baseURL, apiKey]
+          properties:
+            baseURL:
+              type: string
+              description: The proxy's own base URL with the /v1 suffix.
+            apiKey:
+              type: string
+              description: The requesting client's own proxy key (REQ-100).
+        models:
+          type: object
+          description: Keyed by the provider's own model id.
+          additionalProperties:
+            $ref: "#/components/schemas/OpenConfigModelV2"
+    OpenConfigModelV2:
+      type: object
+      required: [modelID, name, capabilities]
+      properties:
+        modelID:
+          type: string
+          description: >
+            The model id opencode sends to the provider (opencode config
+            format V2) - the FULL reference <provider_id>/<model_id>, so
+            the proxy routes unambiguously even when the same model id
+            exists on several reachable providers (Task #0017, closing
+            the ADR-0004 follow-up).
+        name:
+          type: string
+          description: Display name of the model (model id if none).
+        capabilities:
+          type: object
+          required: [input, output]
+          properties:
+            input:
+              type: array
+              items:
+                type: string
+                enum: [text, image, audio, video]
+            output:
+              type: array
+              items:
+                type: string
+                enum: [text, image, audio, video]
+        limit:
+          type: object
+          description: Only the limits the model actually configures.
+          properties:
+            context:
+              type: integer
+              description: Max context tokens.
+            output:
+              type: integer
+              description: Max output tokens.
     OpenConfigModel:
       type: object
       required: [name, modalities, attachment]
@@ -1105,6 +1226,133 @@ components:
                 The plaintext token - delivered EXACTLY ONCE in this
                 response (one-time delivery, Task #0015). Only the SHA-256
                 hash is stored; the token is never shown again (HARD-003).
+    StatusSnapshot:
+      type: object
+      description: >
+        Status snapshot for the Web UI status page (Task #0020): node
+        data for the interactive connection diagram plus the live client
+        activity of every token endpoint. Carries no key material - never
+        a plaintext key, not even a hash, and no provider credential
+        (HARD-003, REQ-100).
+      required: [generated_at, config_fingerprint, clients, providers,
+                 models, accounts, keys]
+      properties:
+        generated_at:
+          type: string
+          format: date-time
+        config_fingerprint:
+          type: string
+          description: >
+            SHA-256 hex digest of the current configuration. Changes as
+            soon as the configuration changes (the store reloads
+            config.json when another process wrote it); the Web UI
+            re-renders the diagram when it changes.
+        clients:
+          $ref: "#/components/schemas/StatusClients"
+        providers:
+          type: array
+          items:
+            $ref: "#/components/schemas/StatusProvider"
+        models:
+          type: array
+          items:
+            $ref: "#/components/schemas/StatusModel"
+        accounts:
+          type: array
+          items:
+            $ref: "#/components/schemas/StatusAccount"
+        keys:
+          type: array
+          items:
+            $ref: "#/components/schemas/StatusKey"
+    StatusClients:
+      type: object
+      description: >
+        Client activity totals over all token endpoints (Task #0020).
+        Clients are counted per proxy key by a privacy-safe fingerprint
+        of their User-Agent and source address; only COUNTS are exposed,
+        never the fingerprints themselves.
+      required: [active_total, window_seconds]
+      properties:
+        active_total:
+          type: integer
+          description: Distinct clients seen within the activity window.
+        window_seconds:
+          type: number
+          description: Activity window - a client is "active" when seen within it.
+    StatusProvider:
+      type: object
+      required: [id, name, type, credential_set, model_count]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        type:
+          type: string
+        credential_set:
+          type: boolean
+        model_count:
+          type: integer
+    StatusModel:
+      type: object
+      required: [provider_id, model_id, ref, display_name]
+      properties:
+        provider_id:
+          type: string
+        model_id:
+          type: string
+        ref:
+          type: string
+          description: Global reference <provider_id>/<model_id>.
+        display_name:
+          type: string
+    StatusAccount:
+      type: object
+      required: [id, name, provider_ids, model_refs]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        provider_ids:
+          type: array
+          items:
+            type: string
+        model_refs:
+          type: array
+          items:
+            type: string
+    StatusKey:
+      type: object
+      description: >
+        A proxy key token endpoint WITHOUT key material - never the
+        plaintext key and not even the hash (HARD-003) - plus its live
+        client activity (Task #0020).
+      required: [key_id, account_id, label, created_at, clients_active,
+                 requests_total, last_seen]
+      properties:
+        key_id:
+          type: string
+        account_id:
+          type: string
+        label:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        clients_active:
+          type: integer
+          description: >
+            Distinct clients that used this token endpoint within the
+            activity window.
+        requests_total:
+          type: integer
+          description: Authenticated requests seen on this token (server lifetime).
+        last_seen:
+          type: [string, "null"]
+          format: date-time
+          description: Last authenticated request on this token (null when never used).
   parameters:
     ProviderId:
       name: provider_id

@@ -15,6 +15,9 @@ criteria of Task #0005:
 
 The shape validation uses the opencode config EXAMPLE of the Task #0001
 description (the schema reference ``https://opencode.ai/config.json``).
+Task #0017: the export additionally carries the V2-native ``providers``
+block (the successor key of the latest opencode schema) - validated by
+the dedicated tests below.
 """
 
 from __future__ import annotations
@@ -268,8 +271,69 @@ def test_export_of_an_account_without_selection_is_empty_but_authenticated(
 ) -> None:
     client, _, _, key_empty, *_ = environment
     document = _export(client, key_empty)
-    assert document == {"$schema": "https://opencode.ai/config.json", "provider": {}}
+    assert document == {
+        "$schema": "https://opencode.ai/config.json",
+        "provider": {},
+        "providers": {},
+    }
     assert "model" not in document
+
+
+# --- Task #0017: the V2-native "providers" block ------------------------------------
+
+
+def test_export_carries_the_v2_providers_block(environment) -> None:
+    """The export carries BOTH opencode config generations (Task #0017).
+
+    The latest opencode schema deprecates ``provider`` in favour of
+    ``providers``; the export therefore carries the V2 block alongside
+    the legacy one so no opencode version sees an empty provider list.
+    """
+    client, key_a, _, _, provider_a, _ = environment
+    document = _export(client, key_a)
+    assert set(document["providers"]) == {provider_a.id}
+    block = document["providers"][provider_a.id]
+    assert block["package"] == "@ai-sdk/openai-compatible"
+    assert block["name"] == "Backend A"
+    assert block["settings"]["baseURL"] == "http://testserver/v1"
+    assert block["settings"]["apiKey"] == key_a
+    assert set(block["models"]) == {"llama3"}
+
+
+def test_export_v2_model_entry_carries_full_reference_and_parameters(environment) -> None:
+    client, key_a, _, _, provider_a, _ = environment
+    entry = _export(client, key_a)["providers"][provider_a.id]["models"]["llama3"]
+    # modelID is what opencode sends to the proxy: the FULL reference, so
+    # routing stays unambiguous even with same-named models on several
+    # reachable providers (the ADR-0004 follow-up).
+    assert entry["modelID"] == f"{provider_a.id}/llama3"
+    assert entry["name"] == "Llama 3 70B"
+    assert entry["capabilities"] == {"input": ["text", "image"], "output": ["text"]}
+    assert entry["limit"] == {"context": 262144, "output": 32768}
+    # The V2 model schema has no attachment field - it lives in the V1 block.
+    assert "attachment" not in entry
+
+
+def test_export_v2_block_mirrors_the_legacy_block(environment) -> None:
+    client, key_a, key_b, _, provider_a, provider_b = environment
+    for key in (key_a, key_b):
+        document = _export(client, key)
+        assert set(document["provider"]) == set(document["providers"])
+        for provider_id, block in document["provider"].items():
+            block_v2 = document["providers"][provider_id]
+            assert set(block["models"]) == set(block_v2["models"])
+            assert block["name"] == block_v2["name"]
+            assert block["options"]["baseURL"] == block_v2["settings"]["baseURL"]
+            assert block["options"]["apiKey"] == block_v2["settings"]["apiKey"]
+
+
+def test_export_v2_default_model_is_a_valid_handle(environment) -> None:
+    """The default ``model`` entry references the V2 map key (the handle)."""
+    client, key_a, _, _, provider_a, _ = environment
+    document = _export(client, key_a)
+    provider_id, _, model_id = document["model"].partition("/")
+    assert provider_id in document["providers"]
+    assert model_id in document["providers"][provider_id]["models"]
 
 
 # --- REQ-100 / HARD-001 / HARD-003: nothing secret leaks ----------------------------
