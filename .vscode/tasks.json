@@ -36,6 +36,23 @@
       "problemMatcher": []
     },
     {
+      "label": "Project: Deploy",
+      "type": "shell",
+      "command": "bash deploy.sh",
+      "windows": {
+        "command": "wsl bash deploy.sh"
+      },
+      "group": {
+        "kind": "build",
+        "isDefault": false
+      },
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared"
+      },
+      "problemMatcher": []
+    },
+    {
       "label": "Project: Run",
       "type": "shell",
       "command": "bash run.sh",
