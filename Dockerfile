@@ -35,10 +35,14 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
 # Task #0016/#0035: the proxy port resolves from LLMPROXY_PORT inside serve
 # (default 8000). The web port defaults to 8000 here (the container runs as
 # non-root and cannot bind port 80): --web-port == --port runs the
-# SHARED-PORT mode (ONE server, Web UI at /webui; / and /ui forward there).
-# Set LLMPROXY_WEB_PORT to a DIFFERENT value (env file / compose environment)
-# for split-port mode and publish that port in docker-compose.yml. The
-# ${LLMPROXY_WEB_PORT:-8000} expansion also covers an EMPTY variable (an
-# --env-file line "LLMPROXY_WEB_PORT=" would otherwise reach serve empty and
-# fall back to port 80). "exec" keeps python the signal target (docker stop).
-CMD exec python -m roxyllm serve --host 0.0.0.0 --web-port "${LLMPROXY_WEB_PORT:-8000}"
+# SHARED-PORT mode (ONE server, Web UI at /webui; / and /ui forward there;
+# --web-host is ignored). Set LLMPROXY_WEB_PORT to a DIFFERENT unprivileged
+# value (env file / compose environment) for SPLIT-PORT mode and publish it
+# in docker-compose.yml (host port LLMPROXY_WEB_PUBLISH, e.g. 80 -> 8080).
+# --web-host 0.0.0.0 is REQUIRED in split-port mode: the web interface's
+# default bind is loopback-only, which the container's port mapping cannot
+# reach. The ${LLMPROXY_WEB_PORT:-8000} expansion also covers an EMPTY
+# variable (an --env-file line "LLMPROXY_WEB_PORT=" would otherwise reach
+# serve empty and fall back to port 80). "exec" keeps python the signal
+# target (docker stop).
+CMD exec python -m roxyllm serve --host 0.0.0.0 --web-host 0.0.0.0 --web-port "${LLMPROXY_WEB_PORT:-8000}"

@@ -1,0 +1,344 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1260" viewBox="0 0 1920 1260" role="img" aria-labelledby="ttl desc">
+  <title id="ttl">RoxyLLM marketing overview - connections, bridge and access keys</title>
+  <desc id="desc">RoxyLLM runs as a Docker stack on the internet. A same-stack service calls its OpenAI-compatible LLM endpoint over the private Docker network. Local machines connect encrypted with TLS using their own access key. OpenAI-compatible clients use openconfig.json. A roxyllm bridge dials out over an encrypted WebSocket so local LLM providers join the fleet. RoxyLLM issues access keys per team group and role; each key maps to an account with a curated provider and model selection.</desc>
+
+  <defs>
+    <linearGradient id="pageBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2e1a4d"/>
+      <stop offset="1" stop-color="#140a24"/>
+    </linearGradient>
+    <linearGradient id="logoHair" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ff6fb0"/>
+      <stop offset="1" stop-color="#e0448c"/>
+    </linearGradient>
+    <linearGradient id="logoBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2e1a4d"/>
+      <stop offset="1" stop-color="#140a24"/>
+    </linearGradient>
+    <marker id="mCyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#45d6ff"/>
+    </marker>
+    <marker id="mLight" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#9ff0ff"/>
+    </marker>
+    <marker id="mPink" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#ff6fb0"/>
+    </marker>
+  </defs>
+
+  <!-- ================= page background ================= -->
+  <rect x="0" y="0" width="1920" height="1260" fill="url(#pageBg)"/>
+
+  <!-- ================= header ================= -->
+  <g>
+    <!-- RoxyLLM logo, embedded from project/logo/roxyllm-logo.svg (512x512 scaled to 84x84) -->
+    <g transform="translate(48,32) scale(0.1640625)">
+      <!-- background badge -->
+      <rect x="0" y="0" width="512" height="512" rx="104" fill="url(#logoBg)"/>
+      <rect x="14" y="14" width="484" height="484" rx="92" fill="none" stroke="#45d6ff" stroke-opacity="0.25" stroke-width="3"/>
+      <!-- data streams: IN (left) -->
+      <g stroke="#45d6ff" stroke-width="10" stroke-linecap="round" fill="none">
+        <path d="M 34 168 H 92"/>
+        <path d="M 30 256 H 92"/>
+        <path d="M 34 344 H 92"/>
+      </g>
+      <g fill="#45d6ff">
+        <path d="M 90 154 L 116 168 L 90 182 Z"/>
+        <path d="M 90 242 L 116 256 L 90 270 Z"/>
+        <path d="M 90 330 L 116 344 L 90 358 Z"/>
+      </g>
+      <g font-family="DejaVu Sans Mono, monospace" font-size="26" font-weight="bold" fill="#9ff0ff">
+        <text x="36" y="142">01</text>
+        <text x="34" y="230">10</text>
+        <text x="36" y="392">01</text>
+      </g>
+      <!-- data streams: OUT (right) -->
+      <g stroke="#45d6ff" stroke-width="10" stroke-linecap="round" fill="none">
+        <path d="M 402 168 H 448"/>
+        <path d="M 416 256 H 452"/>
+        <path d="M 402 344 H 448"/>
+      </g>
+      <g fill="#45d6ff">
+        <path d="M 446 154 L 472 168 L 446 182 Z"/>
+        <path d="M 450 242 L 476 256 L 450 270 Z"/>
+        <path d="M 446 330 L 472 344 L 446 358 Z"/>
+      </g>
+      <g font-family="DejaVu Sans Mono, monospace" font-size="26" font-weight="bold" fill="#9ff0ff">
+        <text x="410" y="142">10</text>
+        <text x="424" y="230">01</text>
+        <text x="410" y="392">11</text>
+      </g>
+      <!-- back hair -->
+      <path fill="url(#logoHair)" d="
+        M 256 78
+        C 148 78 96 168 100 262
+        C 102 330 112 402 128 452
+        C 143 458 160 456 170 448
+        C 152 392 148 336 152 296
+        L 360 296
+        C 364 336 360 392 342 448
+        C 352 456 369 458 384 452
+        C 400 402 410 330 412 262
+        C 416 168 364 78 256 78 Z"/>
+      <path fill="#c93a7c" d="
+        M 152 296 C 148 336 152 392 170 448 C 160 456 143 458 128 452
+        C 121 430 115 402 111 372 C 128 350 143 322 152 296 Z"/>
+      <path fill="#c93a7c" d="
+        M 360 296 C 364 336 360 392 342 448 C 352 456 369 458 384 452
+        C 391 430 397 402 401 372 C 384 350 369 322 360 296 Z"/>
+      <!-- face -->
+      <path fill="#ffe4d6" d="
+        M 256 150
+        C 330 150 356 212 353 276
+        C 350 340 312 392 256 392
+        C 200 392 162 340 159 276
+        C 156 212 182 150 256 150 Z"/>
+      <path fill="#f6c8b6" d="
+        M 353 276 C 350 340 312 392 256 392
+        C 288 380 316 340 322 292 C 326 250 318 208 300 178
+        C 336 196 355 236 353 276 Z" opacity="0.4"/>
+      <!-- eyes -->
+      <g>
+        <ellipse cx="212" cy="292" rx="24" ry="33" fill="#33204d"/>
+        <ellipse cx="300" cy="292" rx="24" ry="33" fill="#33204d"/>
+        <ellipse cx="212" cy="298" rx="24" ry="26" fill="#5a3d85" opacity="0.6"/>
+        <ellipse cx="300" cy="298" rx="24" ry="26" fill="#5a3d85" opacity="0.6"/>
+        <circle cx="204" cy="278" r="9" fill="#ffffff"/>
+        <circle cx="292" cy="278" r="9" fill="#ffffff"/>
+        <circle cx="221" cy="306" r="4.5" fill="#ffffff" opacity="0.9"/>
+        <circle cx="309" cy="306" r="4.5" fill="#ffffff" opacity="0.9"/>
+        <path d="M 186 272 C 194 254 230 252 238 270" stroke="#33204d" stroke-width="7" fill="none" stroke-linecap="round"/>
+        <path d="M 274 270 C 282 252 318 254 326 272" stroke="#33204d" stroke-width="7" fill="none" stroke-linecap="round"/>
+      </g>
+      <!-- blush -->
+      <ellipse cx="188" cy="336" rx="17" ry="9" fill="#ff9db8" opacity="0.75"/>
+      <ellipse cx="324" cy="336" rx="17" ry="9" fill="#ff9db8" opacity="0.75"/>
+      <!-- nose + smile -->
+      <path d="M 254 322 q 4 6 0 10" stroke="#e8a68f" stroke-width="4" fill="none" stroke-linecap="round"/>
+      <path d="M 240 350 Q 256 364 272 350" stroke="#b3543f" stroke-width="6" fill="none" stroke-linecap="round"/>
+      <!-- bangs (fringe) -->
+      <path fill="url(#logoHair)" d="
+        M 156 268
+        C 146 172 198 122 256 122
+        C 314 122 366 172 356 268
+        C 344 250 334 226 328 200
+        C 320 228 308 252 296 264
+        C 290 240 287 218 286 198
+        C 272 232 254 254 240 264
+        C 234 240 231 216 231 196
+        C 218 226 202 250 190 262
+        C 182 244 176 222 173 202
+        C 166 226 160 250 156 268 Z"/>
+      <path d="M 196 150 C 220 132 250 128 268 132" stroke="#ffa7cd" stroke-width="10" fill="none" stroke-linecap="round" opacity="0.8"/>
+      <path d="M 150 210 C 152 186 162 166 176 152" stroke="#ffa7cd" stroke-width="8" fill="none" stroke-linecap="round" opacity="0.6"/>
+      <!-- ahoge (manga antenna strand) -->
+      <path d="M 252 122 C 240 92 258 66 288 58 C 272 74 268 96 276 118" fill="#ff6fb0"/>
+      <!-- small sparkle accents -->
+      <g fill="#ffd76e">
+        <path d="M 446 70 l 5 14 14 5 -14 5 -5 14 -5 -14 -14 -5 14 -5 Z"/>
+        <path d="M 84 420 l 4 11 11 4 -11 4 -4 11 -4 -11 -11 -4 11 -4 Z"/>
+      </g>
+    </g>
+    <text x="156" y="74" font-family="DejaVu Sans, Verdana, sans-serif" font-size="42" font-weight="bold" fill="#ffffff">RoxyLLM<tspan dx="14" font-size="24" font-weight="normal" fill="#9ff0ff">- One endpoint. Every LLM. Your keys stay yours.</tspan></text>
+    <text x="156" y="108" font-family="DejaVu Sans, Verdana, sans-serif" font-size="16.5" fill="#cbb8e8">Marketing overview - how clients, a same-stack service and the bridge connect, and how access keys are issued by team group and role.</text>
+  </g>
+
+  <!-- ================= LEFT ZONE: local machines ================= -->
+  <rect x="40" y="150" width="480" height="730" rx="18" fill="#45d6ff" fill-opacity="0.03" stroke="#45d6ff" stroke-opacity="0.45" stroke-width="2" stroke-dasharray="10 8"/>
+  <text x="56" y="182" font-family="DejaVu Sans, Verdana, sans-serif" font-size="18" font-weight="bold" fill="#45d6ff">LOCAL MACHINES<tspan font-size="14" font-weight="normal" fill="#9ff0ff"> - behind NAT / firewall</tspan></text>
+
+  <!-- workstation -->
+  <rect x="60" y="200" width="440" height="250" rx="14" fill="#241238" stroke="#45d6ff" stroke-opacity="0.7" stroke-width="2"/>
+  <text x="80" y="232" font-family="DejaVu Sans, Verdana, sans-serif" font-size="17" font-weight="bold" fill="#ffffff">Local machine - engineers and AI agents</text>
+  <g font-family="DejaVu Sans, Verdana, sans-serif" font-size="15" fill="#e8dcff">
+    <rect x="85" y="250" width="390" height="46" rx="10" fill="#1d0f33" stroke="#45d6ff" stroke-opacity="0.35"/>
+    <text x="101" y="279">opencode - IDE agents - chat UIs</text>
+    <rect x="85" y="306" width="390" height="46" rx="10" fill="#1d0f33" stroke="#45d6ff" stroke-opacity="0.35"/>
+    <text x="101" y="335">Own apps and scripts</text>
+    <rect x="85" y="362" width="390" height="46" rx="10" fill="#1d0f33" stroke="#45d6ff" stroke-opacity="0.35"/>
+    <text x="101" y="391">Any OpenAI-compatible tool</text>
+  </g>
+  <text x="80" y="434" font-family="DejaVu Sans, Verdana, sans-serif" font-size="13" fill="#9ff0ff">signs in with its own RoxyLLM access key</text>
+
+  <!-- bridge group -->
+  <text x="60" y="540" font-family="DejaVu Sans, Verdana, sans-serif" font-size="16" font-weight="bold" fill="#ff6fb0">BRIDGE - bring a local provider online</text>
+  <rect x="60" y="560" width="205" height="190" rx="14" fill="#241238" stroke="#45d6ff" stroke-opacity="0.5" stroke-width="2"/>
+  <text x="76" y="590" font-family="DejaVu Sans, Verdana, sans-serif" font-size="15" font-weight="bold" fill="#ffffff">Local LLM provider</text>
+  <g font-family="DejaVu Sans, Verdana, sans-serif" font-size="13.5" fill="#cbb8e8">
+    <text x="76" y="618">LM Studio</text>
+    <text x="76" y="642">Ollama / llama.cpp</text>
+    <text x="76" y="666">any local server</text>
+  </g>
+  <g font-family="DejaVu Sans, Verdana, sans-serif" font-size="12.5" fill="#9ff0ff">
+    <text x="76" y="704">its key stays on</text>
+    <text x="76" y="722">this machine</text>
+  </g>
+  <rect x="285" y="560" width="215" height="190" rx="14" fill="#2b1130" stroke="#ff6fb0" stroke-opacity="0.6" stroke-width="2"/>
+  <text x="301" y="590" font-family="DejaVu Sans, Verdana, sans-serif" font-size="15" font-weight="bold" fill="#ffd7ea">roxyllm bridge</text>
+  <text x="301" y="610" font-family="DejaVu Sans, Verdana, sans-serif" font-size="12.5" fill="#ff9fc9">daemon mode supported</text>
+  <g font-family="DejaVu Sans, Verdana, sans-serif" font-size="13.5" fill="#e8dcff">
+    <text x="301" y="638">dials OUT over wss://</text>
+    <text x="301" y="662">to the internet proxy</text>
+    <text x="301" y="686">no inbound port needed</text>
+  </g>
+  <g font-family="DejaVu Sans, Verdana, sans-serif" font-size="12.5" fill="#ff9fc9">
+    <text x="301" y="716">local key never leaves</text>
+    <text x="301" y="734">this machine</text>
+  </g>
+  <path d="M 265 655 H 279" stroke="#45d6ff" stroke-width="3" fill="none" marker-end="url(#mCyan)"/>
+  <text x="60" y="800" font-family="DejaVu Sans, Verdana, sans-serif" font-size="14" fill="#9ff0ff">Laptops, home labs and edge machines stay private -</text>
+  <text x="60" y="822" font-family="DejaVu Sans, Verdana, sans-serif" font-size="14" fill="#9ff0ff">RoxyLLM reaches them only through the outbound bridge.</text>
+
+  <!-- ================= CENTER ZONE: internet + stack ================= -->
+  <rect x="600" y="150" width="740" height="730" rx="18" fill="#9ff0ff" fill-opacity="0.02" stroke="#9ff0ff" stroke-opacity="0.4" stroke-width="2" stroke-dasharray="10 8"/>
+  <text x="616" y="182" font-family="DejaVu Sans, Verdana, sans-serif" font-size="18" font-weight="bold" fill="#9ff0ff">THE INTERNET<tspan font-size="14" font-weight="normal" fill="#cbb8e8"> - public</tspan></text>
+
+  <rect x="630" y="200" width="680" height="660" rx="16" fill="#ffffff" fill-opacity="0.02" stroke="#45d6ff" stroke-width="2.5"/>
+  <text x="650" y="230" font-family="DejaVu Sans, Verdana, sans-serif" font-size="16" font-weight="bold" fill="#45d6ff">RoxyLLM Docker stack - cloud server</text>
+
+  <!-- same-stack app strip -->
+  <rect x="655" y="245" width="630" height="80" rx="12" fill="#241238" stroke="#45d6ff" stroke-width="2"/>
+  <text x="675" y="275" font-family="DejaVu Sans, Verdana, sans-serif" font-size="17" font-weight="bold" fill="#ffffff">Another system - the same Docker stack</text>
+  <text x="675" y="299" font-family="DejaVu Sans, Verdana, sans-serif" font-size="13.5" fill="#cbb8e8">calls the LLM endpoint <tspan font-family="DejaVu Sans Mono, monospace" fill="#9ff0ff">http://roxyllm:8000/v1</tspan> over the private Docker network</text>
+
+  <!-- proxy container -->
+  <rect x="655" y="365" width="630" height="295" rx="14" fill="#1a0d2e" fill-opacity="0.75" stroke="#45d6ff" stroke-width="2"/>
+  <text x="675" y="395" font-family="DejaVu Sans, Verdana, sans-serif" font-size="16" font-weight="bold" fill="#ffffff">roxyllm proxy - the container</text>
+  <g>
+    <rect x="675" y="408" width="290" height="64" rx="10" fill="#1d0f33" stroke="#45d6ff" stroke-opacity="0.5"/>
+    <text x="691" y="434" font-family="DejaVu Sans, Verdana, sans-serif" font-size="15" font-weight="bold" fill="#ffffff">/v1 OpenAI-compatible API</text>
+    <text x="691" y="456" font-family="DejaVu Sans, Verdana, sans-serif" font-size="12.5" fill="#9ff0ff">chat - models - openconfig.json</text>
+    <rect x="995" y="408" width="290" height="64" rx="10" fill="#1d0f33" stroke="#45d6ff" stroke-opacity="0.5"/>
+    <text x="1011" y="434" font-family="DejaVu Sans, Verdana, sans-serif" font-size="15" font-weight="bold" fill="#ffffff">Web UI + management API</text>
+    <text x="1011" y="456" font-family="DejaVu Sans, Verdana, sans-serif" font-size="12.5" fill="#9ff0ff">:8080 - operator token login</text>
+    <rect x="675" y="486" width="290" height="64" rx="10" fill="#1d0f33" stroke="#45d6ff" stroke-opacity="0.5"/>
+    <text x="691" y="512" font-family="DejaVu Sans, Verdana, sans-serif" font-size="15" font-weight="bold" fill="#ffffff">Provider registry</text>
+    <text x="691" y="534" font-family="DejaVu Sans, Verdana, sans-serif" font-size="12.5" fill="#9ff0ff">credentials stay server-side</text>
+    <rect x="995" y="486" width="290" height="64" rx="10" fill="#1d0f33" stroke="#45d6ff" stroke-opacity="0.5"/>
+    <text x="1011" y="512" font-family="DejaVu Sans, Verdana, sans-serif" font-size="15" font-weight="bold" fill="#ffffff">Accounts + access keys</text>
+    <text x="1011" y="534" font-family="DejaVu Sans, Verdana, sans-serif" font-size="12.5" fill="#9ff0ff">SHA-256 hashes - scoped</text>
+    <rect x="675" y="564" width="290" height="64" rx="10" fill="#1d0f33" stroke="#45d6ff" stroke-opacity="0.5"/>
+    <text x="691" y="590" font-family="DejaVu Sans, Verdana, sans-serif" font-size="15" font-weight="bold" fill="#ffffff">/bridge WebSocket endpoint</text>
+    <text x="691" y="612" font-family="DejaVu Sans, Verdana, sans-serif" font-size="12.5" fill="#9ff0ff">bridges dial in over wss://</text>
+    <rect x="995" y="564" width="290" height="64" rx="10" fill="#1d0f33" stroke="#45d6ff" stroke-opacity="0.5"/>
+    <text x="1011" y="590" font-family="DejaVu Sans, Verdana, sans-serif" font-size="15" font-weight="bold" fill="#ffffff">JSON file stores</text>
+    <text x="1011" y="612" font-family="DejaVu Sans, Verdana, sans-serif" font-size="12.5" fill="#9ff0ff">no database to operate</text>
+  </g>
+
+  <!-- providers box -->
+  <path d="M 970 660 V 692" stroke="#45d6ff" stroke-width="3" fill="none" marker-end="url(#mCyan)"/>
+  <text x="988" y="683" font-family="DejaVu Sans, Verdana, sans-serif" font-size="13" fill="#9ff0ff">server-side credential only</text>
+  <rect x="655" y="700" width="630" height="110" rx="12" fill="#241238" stroke="#45d6ff" stroke-width="2"/>
+  <text x="675" y="730" font-family="DejaVu Sans, Verdana, sans-serif" font-size="16" font-weight="bold" fill="#ffffff">Registered LLM providers<tspan font-size="14" font-weight="normal" fill="#9ff0ff"> - cloud servers and bridged local machines</tspan></text>
+  <text x="675" y="756" font-family="DejaVu Sans Mono, monospace" font-size="13.5" fill="#cbb8e8">oMLX - vLLM - ollama - mtplx - vmlx - llama.cpp - LM Studio - bridge</text>
+  <text x="675" y="782" font-family="DejaVu Sans, Verdana, sans-serif" font-size="13" fill="#9ff0ff">requests are forwarded with the registered provider credential only</text>
+  <text x="970" y="838" text-anchor="middle" font-family="DejaVu Sans, Verdana, sans-serif" font-size="13" fill="#8a7aa8">hardened container - non-root - healthcheck - resource limits</text>
+
+  <!-- ================= RIGHT ZONE: access keys ================= -->
+  <rect x="1400" y="150" width="480" height="730" rx="18" fill="#ff6fb0" fill-opacity="0.03" stroke="#ff6fb0" stroke-opacity="0.45" stroke-width="2" stroke-dasharray="10 8"/>
+  <text x="1416" y="182" font-family="DejaVu Sans, Verdana, sans-serif" font-size="18" font-weight="bold" fill="#ff6fb0">ACCESS KEYS<tspan font-size="14" font-weight="normal" fill="#ffb8d9"> - by team group and role</tspan></text>
+
+  <rect x="1420" y="200" width="440" height="64" rx="12" fill="#2b1130" stroke="#ff6fb0" stroke-opacity="0.6" stroke-width="2"/>
+  <text x="1640" y="226" text-anchor="middle" font-family="DejaVu Sans, Verdana, sans-serif" font-size="15.5" font-weight="bold" fill="#ffffff">RoxyLLM adds a new access key</text>
+  <text x="1640" y="248" text-anchor="middle" font-family="DejaVu Sans, Verdana, sans-serif" font-size="15.5" font-weight="bold" fill="#ffffff">per team group and role</text>
+
+  <g>
+    <rect x="1420" y="284" width="440" height="88" rx="12" fill="#241238" stroke="#ff6fb0" stroke-opacity="0.45" stroke-width="1.5"/>
+    <text x="1440" y="310" font-family="DejaVu Sans, Verdana, sans-serif" font-size="15.5" font-weight="bold" fill="#ffffff">team: engineering  -  role: developer</text>
+    <text x="1440" y="334" font-family="DejaVu Sans Mono, monospace" font-size="13.5" fill="#ff9fc9">key rk_9f2c... - delivered exactly once</text>
+    <text x="1440" y="356" font-family="DejaVu Sans, Verdana, sans-serif" font-size="13" fill="#9ff0ff">account scope: vLLM-prod + oMLX - all models</text>
+    <rect x="1420" y="384" width="440" height="88" rx="12" fill="#241238" stroke="#ff6fb0" stroke-opacity="0.45" stroke-width="1.5"/>
+    <text x="1440" y="410" font-family="DejaVu Sans, Verdana, sans-serif" font-size="15.5" font-weight="bold" fill="#ffffff">team: marketing  -  role: analyst</text>
+    <text x="1440" y="434" font-family="DejaVu Sans Mono, monospace" font-size="13.5" fill="#ff9fc9">key rk_41ab... - delivered exactly once</text>
+    <text x="1440" y="456" font-family="DejaVu Sans, Verdana, sans-serif" font-size="13" fill="#9ff0ff">account scope: 2 chat models - read-only</text>
+    <rect x="1420" y="484" width="440" height="88" rx="12" fill="#241238" stroke="#ff6fb0" stroke-opacity="0.45" stroke-width="1.5"/>
+    <text x="1440" y="510" font-family="DejaVu Sans, Verdana, sans-serif" font-size="15.5" font-weight="bold" fill="#ffffff">team: data-science  -  role: lead</text>
+    <text x="1440" y="534" font-family="DejaVu Sans Mono, monospace" font-size="13.5" fill="#ff9fc9">key rk_77de... - delivered exactly once</text>
+    <text x="1440" y="556" font-family="DejaVu Sans, Verdana, sans-serif" font-size="13" fill="#9ff0ff">account scope: all providers + bridge models</text>
+  </g>
+
+  <rect x="1420" y="596" width="440" height="100" rx="12" fill="none" stroke="#ff6fb0" stroke-opacity="0.3" stroke-width="1.5" stroke-dasharray="6 6"/>
+  <g font-family="DejaVu Sans, Verdana, sans-serif" font-size="13.5" fill="#cbb8e8">
+    <text x="1440" y="622">Secure by default: an empty selection reaches</text>
+    <text x="1440" y="642">nothing, unknown models answer 403, and a</text>
+    <text x="1440" y="662">revoked key stops working at once.</text>
+    <text x="1440" y="682">Every request is attributable to one key.</text>
+  </g>
+
+  <rect x="1420" y="720" width="440" height="80" rx="12" fill="#241238" stroke="#ff6fb0" stroke-opacity="0.35" stroke-width="1.5"/>
+  <text x="1440" y="748" font-family="DejaVu Sans, Verdana, sans-serif" font-size="14.5" font-weight="bold" fill="#ff9fc9">Key lifecycle</text>
+  <g font-family="DejaVu Sans, Verdana, sans-serif" font-size="13" fill="#cbb8e8">
+    <text x="1440" y="770">create -&gt; key shown once -&gt; hash stored -&gt;</text>
+    <text x="1440" y="788">used -&gt; rotated -&gt; revoked. Never re-shown.</text>
+  </g>
+
+  <!-- ================= FLOWS ================= -->
+  <!-- 1: same-stack app -> proxy (private docker network) -->
+  <path d="M 970 325 V 357" stroke="#45d6ff" stroke-width="3" fill="none" marker-end="url(#mCyan)"/>
+  <circle cx="1000" cy="343" r="15" fill="#45d6ff"/>
+  <text x="1000" y="349" text-anchor="middle" font-family="DejaVu Sans, Verdana, sans-serif" font-size="16" font-weight="bold" fill="#140a24">1</text>
+  <text x="1022" y="348" font-family="DejaVu Sans, Verdana, sans-serif" font-size="13" fill="#9ff0ff">private Docker network</text>
+
+  <!-- 2: local machine, encrypted TLS -> /v1 -->
+  <path d="M 500 262 H 620 V 434 H 667" stroke="#9ff0ff" stroke-width="3" fill="none" marker-end="url(#mLight)"/>
+  <circle cx="620" cy="330" r="15" fill="#45d6ff"/>
+  <text x="620" y="336" text-anchor="middle" font-family="DejaVu Sans, Verdana, sans-serif" font-size="16" font-weight="bold" fill="#140a24">2</text>
+  <text x="606" y="325" text-anchor="end" font-family="DejaVu Sans, Verdana, sans-serif" font-size="13" fill="#9ff0ff">TLS / HTTPS</text>
+
+  <!-- 3: OpenAI-compatible clients -> /v1 -->
+  <path d="M 500 385 H 590 V 458 H 667" stroke="#9ff0ff" stroke-width="3" fill="none" marker-end="url(#mLight)"/>
+  <circle cx="590" cy="425" r="15" fill="#45d6ff"/>
+  <text x="590" y="431" text-anchor="middle" font-family="DejaVu Sans, Verdana, sans-serif" font-size="16" font-weight="bold" fill="#140a24">3</text>
+  <text x="576" y="420" text-anchor="end" font-family="DejaVu Sans, Verdana, sans-serif" font-size="13" fill="#9ff0ff">own key only</text>
+
+  <!-- 4: bridge dials out -> /bridge -->
+  <path d="M 500 596 H 667" stroke="#ff6fb0" stroke-width="3.5" stroke-dasharray="9 7" fill="none" marker-end="url(#mPink)"/>
+  <circle cx="585" cy="596" r="15" fill="#45d6ff"/>
+  <text x="585" y="602" text-anchor="middle" font-family="DejaVu Sans, Verdana, sans-serif" font-size="16" font-weight="bold" fill="#140a24">4</text>
+  <text x="585" y="576" text-anchor="middle" font-family="DejaVu Sans, Verdana, sans-serif" font-size="13" fill="#ff9fc9">wss:// outbound</text>
+
+  <!-- 5: keys by team group and role -> accounts -->
+  <path d="M 1415 518 H 1273" stroke="#ff6fb0" stroke-width="3.5" fill="none" marker-end="url(#mPink)"/>
+  <circle cx="1358" cy="494" r="15" fill="#45d6ff"/>
+  <text x="1358" y="500" text-anchor="middle" font-family="DejaVu Sans, Verdana, sans-serif" font-size="16" font-weight="bold" fill="#140a24">5</text>
+  <text x="1358" y="543" text-anchor="middle" font-family="DejaVu Sans, Verdana, sans-serif" font-size="12.5" fill="#ffb8d9">key -&gt; account scope</text>
+
+  <!-- ================= LEGEND ================= -->
+  <rect x="40" y="910" width="1840" height="290" rx="16" fill="#1d0f33" fill-opacity="0.85" stroke="#45d6ff" stroke-opacity="0.3" stroke-width="2"/>
+  <text x="70" y="950" font-family="DejaVu Sans, Verdana, sans-serif" font-size="22" font-weight="bold" fill="#45d6ff">How to read this picture</text>
+
+  <g font-family="DejaVu Sans, Verdana, sans-serif">
+    <!-- item 1 -->
+    <circle cx="86" cy="988" r="15" fill="#45d6ff"/>
+    <text x="86" y="994" text-anchor="middle" font-size="16" font-weight="bold" fill="#140a24">1</text>
+    <text x="112" y="994" font-size="17" font-weight="bold" fill="#ffffff">Same-stack service</text>
+    <text x="112" y="1016" font-size="14" fill="#cbb8e8">Another system on the internet in the same Docker Compose stack calls the RoxyLLM LLM endpoint</text>
+    <text x="112" y="1036" font-size="14" fill="#cbb8e8">http://roxyllm:8000/v1 over the private Docker network - no public hop, no extra credential.</text>
+    <!-- item 2 -->
+    <circle cx="86" cy="1074" r="15" fill="#45d6ff"/>
+    <text x="86" y="1080" text-anchor="middle" font-size="16" font-weight="bold" fill="#140a24">2</text>
+    <text x="112" y="1080" font-size="17" font-weight="bold" fill="#ffffff">Encrypted access from local machines</text>
+    <text x="112" y="1102" font-size="14" fill="#cbb8e8">A local machine connects to RoxyLLM through the internet, encrypted with TLS (HTTPS), and</text>
+    <text x="112" y="1122" font-size="14" fill="#cbb8e8">authenticates with its own RoxyLLM access key - never with a provider credential.</text>
+    <!-- item 3 -->
+    <circle cx="996" cy="988" r="15" fill="#45d6ff"/>
+    <text x="996" y="994" text-anchor="middle" font-size="16" font-weight="bold" fill="#140a24">3</text>
+    <text x="1022" y="994" font-size="17" font-weight="bold" fill="#ffffff">OpenAI-compatible endpoints</text>
+    <text x="1022" y="1016" font-size="14" fill="#cbb8e8">opencode, IDEs, agents and scripts download openconfig.json (proxy URL, own key, reachable</text>
+    <text x="1022" y="1036" font-size="14" fill="#cbb8e8">models) and then call the OpenAI-compatible /v1 API through RoxyLLM.</text>
+    <!-- item 4 -->
+    <circle cx="996" cy="1074" r="15" fill="#45d6ff"/>
+    <text x="996" y="1080" text-anchor="middle" font-size="16" font-weight="bold" fill="#140a24">4</text>
+    <text x="1022" y="1080" font-size="17" font-weight="bold" fill="#ffffff">Bridge - local LLM providers join the fleet</text>
+    <text x="1022" y="1102" font-size="14" fill="#cbb8e8">roxyllm bridge runs locally and dials OUT to RoxyLLM over an encrypted WebSocket (wss://) - no</text>
+    <text x="1022" y="1122" font-size="14" fill="#cbb8e8">inbound port, no router fiddling - and the local provider key never leaves the machine.</text>
+    <!-- item 5 -->
+    <circle cx="996" cy="1156" r="15" fill="#45d6ff"/>
+    <text x="996" y="1162" text-anchor="middle" font-size="16" font-weight="bold" fill="#140a24">5</text>
+    <text x="1022" y="1162" font-size="17" font-weight="bold" fill="#ffffff">New access keys by team group and role</text>
+    <text x="1022" y="1184" font-size="14" fill="#cbb8e8">Each key maps to an account with a curated provider/model selection - empty reaches nothing.</text>
+  </g>
+  <text x="70" y="1166" font-family="DejaVu Sans, Verdana, sans-serif" font-size="19" font-weight="bold" fill="#ff6fb0">One endpoint. Every LLM. Your keys stay yours.</text>
+  <text x="40" y="1235" font-family="DejaVu Sans, Verdana, sans-serif" font-size="13" fill="#8a7aa8">RoxyLLM - Apache-2.0</text>
+</svg>

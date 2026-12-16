@@ -18,9 +18,9 @@
 | CDN | Content Delivery Network | Web UI uses no external assets (Task #0012) |
 | CE | Conformite Europeenne (CE marking) | CRA conformity (doc/security/) |
 | CI | Continuous Integration |  |
-| CNA | CVE Numbering Authority | CVE-request path for security fixes (doc/security/cra-compliance-check.md) |
 | CLI | Command-Line Interface |  |
 | CMD | Command (Dockerfile instruction) |  |
+| CNA | CVE Numbering Authority | CVE-request path for security fixes (doc/security/cra-compliance-check.md) |
 | CORS | Cross-Origin Resource Sharing | Web UI and management API share one origin - no CORS needed (Task #0016) |
 | CPU | Central Processing Unit | docker-compose resource limits |
 | CRA | Cyber Resilience Act (Regulation (EU) 2024/2847) |  |
@@ -68,20 +68,22 @@
 | MB | Megabyte | docker-compose mem_limit (512 MB) |
 | MFA | Multi-Factor Authentication |  |
 | MR | Merge Request |  |
+| MTPLX | mtplx - local LLM runtime (provider slug) | provider adapter list (REQ-001, README) |
 | NAT | Network Address Translation | bridge docs: local providers behind NAT (Task #0015) |
 | NIS2 | Network and Information Security Directive 2 |  |
+| OpenAI | OpenAI (company; name of the OpenAI-compatible API standard) | /v1 OpenAI-compatible API (README, marketing overview Task #0047) |
 | ORM | Object-Relational Mapping | rejected option in ADR-0001 |
 | OS | Operating System |  |
 | OSV | Open Source Vulnerabilities (osv.dev) |  |
 | OWASP | Open Worldwide Application Security Project |  |
 | PAM | Privileged Access Management | CRA product classes (doc/security/) |
+| PDF | Portable Document Format |  |
 | PEP | Python Enhancement Proposal | pyproject metadata (PEP 639 license) |
 | PGP | Pretty Good Privacy | security.txt Encryption field (RFC 9116) |
 | PID | Process Identifier |  |
 | PNG | Portable Network Graphics |  |
 | POSIX | Portable Operating System Interface | file permission modes |
 | PR | Pull Request |  |
-| PDF | Portable Document Format |  |
 | PyPI | Python Package Index |  |
 | PYSEC | Python Security advisory database (PyPA) | pip-audit advisory ids (LEARNING.md) |
 | PyYAML | Python YAML binding (package name) | pipelines |

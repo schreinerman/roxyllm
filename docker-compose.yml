@@ -42,10 +42,21 @@ services:
       LLMPROXY_SECURITY_CANONICAL: ${LLMPROXY_SECURITY_CANONICAL:-}
       LLMPROXY_SECURITY_LANGUAGES: ${LLMPROXY_SECURITY_LANGUAGES:-}
     ports:
+      # Proxy surface: published HOST port LLMPROXY_PORT (default 8000) ->
+      # container port 8000 (LLMPROXY_PORT is deliberately NOT passed into
+      # the container - the container side always stays 8000).
       - "${LLMPROXY_PORT:-8000}:8000"
-      # Split-port mode (Task #0035): e.g. LLMPROXY_WEB_PORT=8080 in .env
-      # and publish the web interface port on the same number:
-      # - "8080:8080"
+      # Web interface (Task #0035/#0046): published HOST port
+      # LLMPROXY_WEB_PUBLISH (default 8080) -> container port
+      # LLMPROXY_WEB_PORT (default 8000 = shared-port mode).
+      # Split-port example (.env): LLMPROXY_WEB_PORT=8080 +
+      # LLMPROXY_WEB_PUBLISH=80 -> Web UI on http://HOST/ (port 80),
+      # proxy on http://HOST:8000/. A non-root container cannot bind port
+      # 80 itself (ip_unprivileged_port_start=1024) - port 80 is the HOST
+      # mapping, the container web port stays unprivileged.
+      # Shared-port mode (defaults): the mapping additionally publishes the
+      # shared app (UI at /webui) on host port LLMPROXY_WEB_PUBLISH.
+      - "${LLMPROXY_WEB_PUBLISH:-8080}:${LLMPROXY_WEB_PORT:-8000}"
     volumes:
       # Named volume for the persistent data dir (config.json + secrets.json).
       - llmproxy-data:/data

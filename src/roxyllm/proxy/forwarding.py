@@ -30,10 +30,25 @@ Security design (HARD-001, HARD-003, REQ-100):
   answers ``BridgeOffline`` (503). The relayed call carries NO client
   header either - the bridge token authenticates the bridge connection,
   not the request.
+
+Stability with multiple clients (Task #0048):
+
+- Non-bridge forwarding uses ONE shared, connection-pooled
+  ``httpx.Client`` for the lifetime of the forwarder (keep-alive, HTTP
+  connection reuse across requests and clients). Creating a client per
+  request opened and closed a fresh TCP connection for every chat
+  completion; with several clients on one provider that connection churn
+  (handshakes, TIME_WAIT accumulation, provider accept-queue overflow)
+  made the upstream answers unstable. The shared client is created
+  lazily under a lock and is thread-safe (httpx pools connections per
+  origin); ``close()`` releases it. Bridge relay clients stay
+  per-request - they wrap the already-open WebSocket connection and open
+  no upstream socket of their own.
 """
 
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass
 from typing import Callable
 
@@ -128,6 +143,38 @@ class RequestForwarder:
         # Task #0015: builds the relay client of a bridge provider (takes
         # the provider id). None = bridge providers answer "offline".
         self._bridge_client_factory = bridge_client_factory
+        # Task #0048: ONE shared connection-pooled client for all
+        # non-bridge upstream calls (keep-alive / connection reuse).
+        # Created lazily under the lock; httpx.Client is thread-safe.
+        self._client_lock = threading.Lock()
+        self._shared_client: httpx.Client | None = None
+
+    def _upstream_client(self) -> httpx.Client:
+        """The shared upstream client, created on first use (Task #0048).
+
+        Double-checked locking keeps concurrent first requests (several
+        clients hitting the proxy at once) from building more than one
+        client. The client lives for the lifetime of the forwarder - its
+        pooled connections are released when the process exits.
+        """
+        if self._shared_client is None:
+            with self._client_lock:
+                if self._shared_client is None:
+                    self._shared_client = self._client_factory()
+        return self._shared_client
+
+    def close(self) -> None:
+        """Release the shared upstream client (idempotent).
+
+        Optional cleanup hook: without it the pooled connections die with
+        the process. The split-port deployment shares one service
+        container between two servers, so no app teardown calls this -
+        closing on one surface's shutdown would break the other.
+        """
+        with self._client_lock:
+            if self._shared_client is not None:
+                self._shared_client.close()
+                self._shared_client = None
 
     def forward_chat(
         self,
@@ -139,9 +186,11 @@ class RequestForwarder:
         """Forward one chat completion request (REQ-003).
 
         ``client`` may be injected for tests (``httpx.MockTransport`` or a
-        stub server); otherwise the configured client factory is used and
-        closed afterwards. Bridge providers (Task #0015) always use their
-        relay client - the injected ``client`` never bypasses a bridge.
+        stub server); otherwise the SHARED connection-pooled client of the
+        forwarder is used (Task #0048 - keep-alive across requests and
+        clients, never closed per request). Bridge providers
+        (Task #0015) always use their per-request relay client - the
+        injected ``client`` never bypasses a bridge.
         """
         provider_id, model_id = self._parse_model_ref(account, body)
         provider = self._providers.get(provider_id)
@@ -159,6 +208,7 @@ class RequestForwarder:
         upstream_body = {**body, "model": model_id}
         headers = {"Content-Type": "application/json", **auth_headers(credential)}
         own_client = client is None
+        shared_client = False
         if client is None:
             if provider.type == BRIDGE_PROVIDER_TYPE:
                 # Task #0015: the local provider URL is only reachable
@@ -167,7 +217,9 @@ class RequestForwarder:
                     raise BridgeOffline(f"bridge for provider '{provider.name}' is offline")
                 client = self._bridge_client_factory(provider.id)
             else:
-                client = self._client_factory()
+                # Task #0048: shared pooled client - NOT closed per request.
+                client = self._upstream_client()
+                shared_client = True
         try:
             try:
                 response = client.request("POST", upstream_url, headers=headers, json=upstream_body)
@@ -185,7 +237,9 @@ class RequestForwarder:
                 content_type=response.headers.get("content-type", "application/json"),
             )
         finally:
-            if own_client:
+            # Per-request clients (injected ones and bridge relay clients)
+            # are closed here; the shared client (Task #0048) is not.
+            if own_client and not shared_client:
                 client.close()
 
     def _parse_model_ref(self, account: Account, body: dict) -> tuple[str, str]:
