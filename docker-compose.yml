@@ -1,4 +1,4 @@
-# llmproxy docker compose stack (Task #0014) - deployment on a test server.
+# RoxyLLM docker compose stack (Task #0014) - deployment on a test server.
 # Secrets (management token, ADR-0002) come ONLY from the environment or a
 # .env file next to this compose file - never from this file itself
 # (MAInu BeST docker.md, HARD-003 / REQ-100, STD-001).

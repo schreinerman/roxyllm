@@ -26,9 +26,9 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from llmproxy.accounts import AccountService
-from llmproxy.proxy.server import create_app
-from llmproxy.storage.store import ConfigStore, SecretsStore
+from roxyllm.accounts import AccountService
+from roxyllm.proxy.server import create_app
+from roxyllm.storage.store import ConfigStore, SecretsStore
 
 MANAGEMENT_TOKEN = "management-token-0123456789abcdef"
 PROVIDER_CREDENTIAL = "provider-secret-credential-98765"

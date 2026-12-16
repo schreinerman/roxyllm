@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install llmproxy dependencies.
+# Install RoxyLLM dependencies.
 #
 # MAInu Hard Rule #5: all installations happen via this script - never via
 # ad-hoc package manager commands. Cross-platform: macOS, Linux, Windows WSL
@@ -103,6 +103,6 @@ if command -v npm >/dev/null 2>&1 && ! command -v gitlab-ci-local >/dev/null 2>&
     || echo "WARN: gitlab-ci-local not installed - skipped." >&2
 fi
 
-echo "llmproxy installed. Activate the environment with:"
+echo "RoxyLLM installed. Activate the environment with:"
 echo "  source .venv/bin/activate        # macOS / Linux / WSL"
 echo "  .venv\\Scripts\\activate          # native Windows (use WSL instead)"

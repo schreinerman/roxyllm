@@ -1,0 +1,145 @@
+# Getting Started: RoxyLLM Proxy Server, Local (Python Only)
+
+| Version | Date | Author |
+|---|---|---|
+| 0.1 (RoxyLLM 0.2.0) | 2026-12-16 | RoxyLLM project (MAInu agent, Task #0029) |
+
+This guide starts the RoxyLLM proxy server locally with Python only (no
+Docker). For the Docker route see
+[proxy-server-docker.md](proxy-server-docker.md); to add a local provider
+behind NAT see [bridge.md](bridge.md).
+
+## 1 Prerequisites
+
+- Python 3.11 or newer (`python3`) - developed and tested on 3.13
+- git (only for the source-download route)
+- A reachable LLM provider to register (e.g. ollama, vllm, lm-studio, ...)
+- macOS, Linux or Windows (WSL) - all steps below are cross-platform
+
+## 2 Install
+
+### Option A: from source
+
+```bash
+git clone https://github.com/schreinerman/roxyllm.git
+cd llm-proxy
+bash install.sh
+```
+
+`install.sh` creates `.venv/`, installs all pinned dependencies
+(`requirements.txt`, `requirements-dev.txt` - the only supported
+installation path) and installs the package editable.
+
+### Option B: prebuilt wheel
+
+Every pipeline build produces `dist/roxyllm-<version>-py3-none-any.whl`
+(pure Python - one file for every architecture/OS with Python >= 3.11).
+
+```bash
+# macOS / Linux
+python3 -m venv .venv && source .venv/bin/activate
+pip install roxyllm-0.2.0-py3-none-any.whl
+
+# Windows (PowerShell / cmd)
+py -m venv .venv && .venv\Scripts\activate
+pip install roxyllm-0.2.0-py3-none-any.whl
+```
+
+Verify:
+
+```bash
+roxyllm proxy --version      # -> roxyllm 0.2.0
+```
+
+## 3 Configure a Provider
+
+Provider credentials are passed via stdin or an environment variable - never
+as a command-line argument.
+
+```bash
+# Example: a vLLM server on port 8001 with an API key in $MY_PROVIDER_KEY
+printf '%s' "$MY_PROVIDER_KEY" | \
+  roxyllm proxy provider add --type vllm --name Local \
+    --base-url http://127.0.0.1:8001 --credential-stdin
+
+roxyllm proxy provider list        # note the provider id
+```
+
+Supported types: `omlx`, `ollama`, `mtplx`, `vmlx`, `llama-cpp`,
+`lm-studio`, `vllm` (plus `bridge` providers created by the bridge flow).
+Providers that
+expose no model metadata still work - set the parameters manually
+(`roxyllm proxy model params ...`).
+
+## 4 Scan Models, Create Account and Key
+
+```bash
+# Discover the provider's models:
+roxyllm proxy model scan <provider_id>
+
+# Create an account that may use this provider (all of its models):
+roxyllm proxy account add --name team-a --provider-id <provider_id>
+
+# Create a proxy key for the account - the plaintext is printed EXACTLY ONCE:
+roxyllm proxy key add <account_id> --label client-a
+```
+
+Only the SHA-256 hash of the key is stored - if you lose the printed key,
+revoke it and create a new one (`roxyllm proxy key revoke <key_id>`).
+
+## 5 Start the Server
+
+```bash
+roxyllm proxy serve --port 8000 --web-port 8080
+```
+
+- Proxy (client endpoints) on `127.0.0.1:8000`, Web UI on `127.0.0.1:8080`.
+- Defaults: proxy port `8000`, Web UI port `80` (binding port 80 needs
+  root/admin rights - use `--web-port 8080` otherwise).
+- Equal `--port`/`--web-port` runs ONE server (shared-port mode); the Web UI
+  is then additionally reachable at `/webui`.
+- Open `http://127.0.0.1:8080/` in a browser and log in with the management
+  token to configure everything through the Web UI (see step 6).
+
+Stop with Ctrl-C; data persists in `LLMPROXY_DATA_DIR` (default
+`~/.llmproxy`, files `config.json` + `secrets.json`).
+
+## 6 Set the Management Token (optional but recommended)
+
+The Web UI and the `/api/v1/*` management API authenticate with a dedicated
+operator token. Without it, every management request answers 401 (secure by
+default) and the Web UI stays locked.
+
+```bash
+export LLMPROXY_MANAGEMENT_TOKEN="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+roxyllm proxy serve --port 8000 --web-port 8080
+```
+
+(Keep this variable for the server's lifetime; it is never stored.)
+
+## 7 Smoke-Test
+
+```bash
+# Liveness (no auth):
+curl http://127.0.0.1:8000/health                       # {"status":"ok"}
+
+# The account's reachable models:
+curl -H "Authorization: Bearer <proxy-key>" \
+     http://127.0.0.1:8000/v1/models
+
+# A chat completion (full ref or unique bare model id):
+curl -H "Authorization: Bearer <proxy-key>" -H "Content-Type: application/json" \
+     -d '{"model": "<model_id>", "messages": [{"role": "user", "content": "Hello"}]}' \
+     http://127.0.0.1:8000/v1/chat/completions
+
+# Download the ready-to-use opencode config:
+curl -H "Authorization: Bearer <proxy-key>" \
+     http://127.0.0.1:8000/openconfig.json -o opencode.json
+```
+
+## 8 Next Steps
+
+- Configure through the Web UI: [User Guide, chapter 4](../user/UserGuide.md)
+- Add a provider behind NAT/firewall: [bridge.md](bridge.md)
+- Operate the server (backup, monitoring, troubleshooting):
+  [Operations Manual](../operations/OperationsManual.md)

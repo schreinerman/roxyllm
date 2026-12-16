@@ -11,13 +11,13 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from llmproxy.providers import (
+from roxyllm.providers import (
     ProviderError,
     ProviderHTTPError,
     auth_headers,
     default_adapter_registry,
 )
-from llmproxy.storage.models import Modality, Provider
+from roxyllm.storage.models import Modality, Provider
 
 CREDENTIAL = "super-secret-provider-credential"
 

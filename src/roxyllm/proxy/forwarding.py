@@ -1,0 +1,237 @@
+"""Server-side request forwarding (REQ-003, HARD-001).
+
+The ``RequestForwarder`` takes an authenticated account and a client
+request body, checks the account's model selection (HARD-004), resolves
+the provider and its credential SERVER-SIDE from the registration only
+(HARD-001), and forwards the request to the provider's OpenAI-compatible
+endpoint.
+
+Security design (HARD-001, HARD-003, REQ-100):
+
+- NO client header is ever forwarded: the upstream call carries only the
+  registered provider credential (``Authorization: Bearer``) and the
+  content type. The client's proxy key cannot leak upstream.
+- The model reference ``<provider_id>/<model_id>`` is rewritten to the
+  provider's own model id before forwarding. A bare model id (no slash)
+  is accepted too and resolves to the UNIQUE model with that id inside
+  the account's selection (Task #0019, ADR-0004) - HARD-004 still
+  applies: only reachable models resolve. Ambiguous names answer 400
+  with the full references; unknown names answer 403 like any
+  unreachable model (no existence oracle).
+- Error messages never contain credentials or provider response bodies.
+- If a provider echoes the credential back in its response body, every
+  occurrence is redacted before the response reaches the client.
+- Bridge providers (Task #0015) are relayed through their live bridge
+  connection (``bridge_client_factory``); an offline or revoked bridge
+  answers ``BridgeOffline`` (503). The relayed call carries NO client
+  header either - the bridge token authenticates the bridge connection,
+  not the request.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Callable
+
+import httpx
+
+from roxyllm.bridge.service import BRIDGE_PROVIDER_TYPE
+from roxyllm.bridge.transport import BridgeUnavailable
+from roxyllm.providers.http import auth_headers, make_client
+from roxyllm.providers.registry import ProviderRegistry
+from roxyllm.storage.models import Account
+
+#: Path of the OpenAI-compatible chat completions endpoint every built-in
+#: provider family serves (ollama added it in newer versions; see the
+#: provider adapters of Task #0003).
+CHAT_COMPLETIONS_PATH = "/v1/chat/completions"
+
+#: Upstream timeout for chat completions - LLM answers can be slow, so the
+#: 10 s discovery timeout of the adapters is too short here.
+FORWARD_TIMEOUT = 120.0
+
+_REDACTED = b"[redacted]"
+
+
+class ForwardingError(Exception):
+    """Forwarding failed; ``status_code`` is the HTTP status to answer with.
+
+    Messages never contain provider credentials or response bodies
+    (HARD-003).
+    """
+
+    status_code = 502
+
+
+class InvalidModelReference(ForwardingError):
+    """The request body lacks a usable ``model`` field."""
+
+    status_code = 400
+
+
+class ModelNotReachable(ForwardingError):
+    """The model is outside the account's selection (HARD-004) or its
+    provider is not registered."""
+
+    status_code = 403
+
+
+class BridgeOffline(ForwardingError):
+    """The provider is a bridge provider (Task #0015) and no live bridge
+    connection exists (offline, revoked, or not wired)."""
+
+    status_code = 503
+
+
+@dataclass(frozen=True)
+class ForwardedResponse:
+    """The provider's response, ready to pass through to the client."""
+
+    status_code: int
+    body: bytes
+    content_type: str
+
+
+def redact_credential(body: bytes, credential: str | None) -> bytes:
+    """Remove every occurrence of the provider credential from a body.
+
+    A buggy or malicious provider may echo the ``Authorization`` value in
+    its response body; the proxy must never pass that on to the client
+    (HARD-003).
+    """
+    if not credential:
+        return body
+    needle = credential.encode("utf-8")
+    if needle and needle in body:
+        return body.replace(needle, _REDACTED)
+    return body
+
+
+class RequestForwarder:
+    """Forwards authenticated requests to the registered provider."""
+
+    def __init__(
+        self,
+        providers: ProviderRegistry,
+        *,
+        client_factory: Callable[[], httpx.Client] | None = None,
+        bridge_client_factory: Callable[[str], httpx.Client] | None = None,
+    ) -> None:
+        self._providers = providers
+        self._client_factory = client_factory or (
+            lambda: make_client(timeout=FORWARD_TIMEOUT)
+        )
+        # Task #0015: builds the relay client of a bridge provider (takes
+        # the provider id). None = bridge providers answer "offline".
+        self._bridge_client_factory = bridge_client_factory
+
+    def forward_chat(
+        self,
+        account: Account,
+        body: dict,
+        *,
+        client: httpx.Client | None = None,
+    ) -> ForwardedResponse:
+        """Forward one chat completion request (REQ-003).
+
+        ``client`` may be injected for tests (``httpx.MockTransport`` or a
+        stub server); otherwise the configured client factory is used and
+        closed afterwards. Bridge providers (Task #0015) always use their
+        relay client - the injected ``client`` never bypasses a bridge.
+        """
+        provider_id, model_id = self._parse_model_ref(account, body)
+        provider = self._providers.get(provider_id)
+        if provider is None:
+            # Same answer as "outside the selection": never confirm what
+            # exists in the backend landscape (least privilege, STD-001).
+            raise ModelNotReachable("model is not reachable for this account")
+        model_ref = f"{provider_id}/{model_id}"
+        if not account.allows(provider_id, model_ref):
+            raise ModelNotReachable("model is not reachable for this account")
+        # HARD-001: the credential comes from the registration only, never
+        # from the client request.
+        credential = self._providers.get_credential(provider_id)
+        upstream_url = f"{provider.base_url}{CHAT_COMPLETIONS_PATH}"
+        upstream_body = {**body, "model": model_id}
+        headers = {"Content-Type": "application/json", **auth_headers(credential)}
+        own_client = client is None
+        if client is None:
+            if provider.type == BRIDGE_PROVIDER_TYPE:
+                # Task #0015: the local provider URL is only reachable
+                # through the live bridge connection (relay client).
+                if self._bridge_client_factory is None:
+                    raise BridgeOffline(f"bridge for provider '{provider.name}' is offline")
+                client = self._bridge_client_factory(provider.id)
+            else:
+                client = self._client_factory()
+        try:
+            try:
+                response = client.request("POST", upstream_url, headers=headers, json=upstream_body)
+            except BridgeUnavailable as exc:
+                # The bridge went offline / the token was revoked between
+                # resolution and the call (fixed message, HARD-003).
+                raise BridgeOffline(str(exc)) from exc
+            except httpx.HTTPError as exc:
+                raise ForwardingError(
+                    f"provider '{provider.name}' could not be reached ({type(exc).__name__})"
+                ) from exc
+            return ForwardedResponse(
+                status_code=response.status_code,
+                body=redact_credential(response.content, credential),
+                content_type=response.headers.get("content-type", "application/json"),
+            )
+        finally:
+            if own_client:
+                client.close()
+
+    def _parse_model_ref(self, account: Account, body: dict) -> tuple[str, str]:
+        """Extract ``(<provider_id>, <model_id>)`` from the request body.
+
+        ``model`` is the global reference ``<provider_id>/<model_id>`` or -
+        for client convenience (Task #0019, ADR-0004; OpenCode sends the
+        bare model id of its config) - the bare model id, which resolves
+        to the unique matching model inside the account's selection.
+        """
+        model_ref = body.get("model")
+        if not isinstance(model_ref, str) or not model_ref.strip():
+            raise InvalidModelReference(
+                'request body must contain a non-empty "model" field: '
+                "<provider_id>/<model_id> or a unique model id"
+            )
+        ref = model_ref.strip()
+        provider_id, separator, model_id = ref.partition("/")
+        if not separator:
+            return self._resolve_bare_model_id(account, ref)
+        if not provider_id or not model_id:
+            raise InvalidModelReference(
+                'request body field "model" must have the format '
+                "<provider_id>/<model_id>"
+            )
+        return provider_id, model_id
+
+    def _resolve_bare_model_id(self, account: Account, model_id: str) -> tuple[str, str]:
+        """Resolve a bare model id to its unique reachable provider.
+
+        Task #0019 / ADR-0004: clients (e.g. OpenCode with the openconfig
+        export) send the bare model id. The id resolves only inside the
+        account's selection (HARD-004 stays in force): exactly one match
+        forwards; no match answers like any unreachable model (403, no
+        existence oracle, STD-001); several matches (the same model id on
+        several reachable providers) answer 400 listing the account's own
+        full references - the client can already see them via
+        ``GET /v1/models``, so nothing leaks (HARD-003/STD-001).
+        """
+        matches = [
+            model
+            for model in self._providers.config.list_models()
+            if model.model_id == model_id and account.allows(model.provider_id, model.ref)
+        ]
+        if len(matches) == 1:
+            return matches[0].provider_id, matches[0].model_id
+        if not matches:
+            raise ModelNotReachable("model is not reachable for this account")
+        refs = ", ".join(sorted(model.ref for model in matches))
+        raise InvalidModelReference(
+            f'model "{model_id}" matches several reachable models; '
+            f"use the full reference instead: {refs}"
+        )

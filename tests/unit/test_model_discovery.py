@@ -16,8 +16,8 @@ from pathlib import Path
 import httpx
 import pytest
 
-from llmproxy.discovery import ModelDiscovery
-from llmproxy.providers import (
+from roxyllm.discovery import ModelDiscovery
+from roxyllm.providers import (
     MANUAL_PARAMETER_FIELDS,
     ModelNotFoundError,
     ProviderHTTPError,
@@ -25,8 +25,8 @@ from llmproxy.providers import (
     UnknownProviderTypeError,
     default_adapter_registry,
 )
-from llmproxy.storage.models import KNOWN_PROVIDER_TYPES, Modality, Provider
-from llmproxy.storage.store import ConfigStore, SecretsStore
+from roxyllm.storage.models import KNOWN_PROVIDER_TYPES, Modality, Provider
+from roxyllm.storage.store import ConfigStore, SecretsStore
 
 
 def stub_client(handler: object) -> httpx.Client:

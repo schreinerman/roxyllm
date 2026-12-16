@@ -1,4 +1,4 @@
-"""Unit tests for the llmproxy persistent stores (REQ-001..REQ-005 foundation).
+"""Unit tests for the roxyllm persistent stores (REQ-001..REQ-005 foundation).
 
 Proves the security design of the storage layer (REQ-100, HARD-001,
 HARD-003): proxy keys are stored as hashes only, provider credentials are
@@ -14,8 +14,8 @@ from pathlib import Path
 
 import pytest
 
-from llmproxy.storage.models import Account, ModelInfo, Provider
-from llmproxy.storage.store import (
+from roxyllm.storage.models import Account, ModelInfo, Provider
+from roxyllm.storage.store import (
     CONFIG_FILE_NAME,
     SECRETS_FILE_NAME,
     ConfigStore,
@@ -199,7 +199,7 @@ def test_file_permissions_are_owner_only(tmp_path: Path) -> None:
     # POSIX only: directory 0o700, config and secrets file 0o600.
     if os.name != "posix":
         pytest.skip("file permission bits apply on POSIX only")
-    data_dir = tmp_path / "llmproxy-data"
+    data_dir = tmp_path / "roxyllm-data"
     store = ConfigStore(directory=data_dir)
     secrets = SecretsStore(directory=data_dir)
     store.add_account(Account(name="team-a"))
@@ -212,7 +212,7 @@ def test_file_permissions_are_owner_only(tmp_path: Path) -> None:
 def test_config_file_is_created_with_owner_permissions(tmp_path: Path) -> None:
     if os.name != "posix":
         pytest.skip("file permission bits apply on POSIX only")
-    data_dir = tmp_path / "llmproxy-data"
+    data_dir = tmp_path / "roxyllm-data"
     store = ConfigStore(directory=data_dir)
     store.add_account(Account(name="team-a"))
     assert (data_dir / CONFIG_FILE_NAME).exists()

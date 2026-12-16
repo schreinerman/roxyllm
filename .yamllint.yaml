@@ -1,4 +1,4 @@
-# yamllint configuration for the llmproxy pipeline files (BeST ci-cd.md Section 14).
+# yamllint configuration for the RoxyLLM pipeline files (BeST ci-cd.md Section 14).
 # Relaxed where CI file conventions require it (GitHub "on:" key, no "---" header).
 extends: default
 

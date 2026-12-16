@@ -19,9 +19,9 @@ from pathlib import Path
 import httpx
 import pytest
 
-from llmproxy.accounts import AccountService
-from llmproxy.providers import ProviderRegistry
-from llmproxy.proxy.forwarding import (
+from roxyllm.accounts import AccountService
+from roxyllm.providers import ProviderRegistry
+from roxyllm.proxy.forwarding import (
     CHAT_COMPLETIONS_PATH,
     ForwardingError,
     InvalidModelReference,
@@ -29,8 +29,8 @@ from llmproxy.proxy.forwarding import (
     RequestForwarder,
     redact_credential,
 )
-from llmproxy.storage.models import Account, ModelInfo
-from llmproxy.storage.store import ConfigStore, SecretsStore
+from roxyllm.storage.models import Account, ModelInfo
+from roxyllm.storage.store import ConfigStore, SecretsStore
 
 PROXY_KEY = "sk-proxy-key-do-not-leak-1234567890"
 PROVIDER_CREDENTIAL = "provider-secret-credential-98765"

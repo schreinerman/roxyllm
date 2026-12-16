@@ -1,0 +1,83 @@
+---
+id: roxyllm-bridge-conventions
+kind: knowledge
+level: project
+binding: informational
+topics: bridge, websocket, relay, bridge token, cli, provider bridge, conventions
+title: roxyllm provider bridge conventions
+---
+
+# roxyllm provider bridge conventions
+
+Facts learned while building the provider bridge (Task #0015, ADR-0003).
+Apply these in any follow-up work on the bridge (streaming, Web UI bridge
+management, multi-connection tokens).
+
+## Wire protocol (WS /bridge)
+
+- Frame flow: bridge sends `{"type":"hello","token",...,"provider_url",...,"name"}`
+  within `HELLO_TIMEOUT` (10 s, injectable via `create_app(bridge_hello_timeout=...)`);
+  proxy answers `{"type":"hello_ok","provider_id"}`; relay frames carry
+  `request_id`, JSON bodies base64-encoded.
+- Close codes: 4400 bad hello / hello timeout / invalid provider URL,
+  4401 bad or revoked token (no oracle - the detail never reveals whether the
+  token exists), 1011 internal. Application range 4400-4499.
+- Frame content is NEVER logged (the hello carries the plaintext token);
+  error paths log exception type names only (HARD-003).
+
+## Provider record
+
+- A connecting bridge owns the provider record `bridge-<token_id>`
+  (`bridge_provider_id`), type `"bridge"` - deterministic id, stable across
+  restarts/reconnects, no extra stored reference.
+- Reconnects update the record IN PLACE (`ConfigStore.update_provider`);
+  remove+add would cascade-delete the scanned models (same reason accounts
+  update in place).
+- `Provider.base_url` normalizes: strip + drop trailing `/` (pydantic
+  validator). The bridge CLI also rstrips its `-p` URL. Compare accordingly
+  in tests.
+
+## Threading / relay model
+
+- `BridgeTransport` runs in a worker thread (FastAPI sync routes /
+  `run_in_threadpool`); the WebSocket connection lives in the server event
+  loop. Handoff is `asyncio.run_coroutine_threadsafe`
+  (`bridge/transport.py:asyncio_run_coroutine` - the single home for it).
+- Offline/revoked/lost -> `BridgeUnavailable` (subclass of
+  `httpx.ConnectError`) -> forwarder 503 `BridgeOffline`; timeouts ->
+  `httpx.ReadTimeout`. Messages are fixed - never frame content.
+- `RELAY_TIMEOUT` (120 s) mirrors `forwarding.FORWARD_TIMEOUT` but is
+  defined in `bridge/registry.py` to keep the package import-free of proxy.
+
+## Gotchas verified the hard way
+
+- **ConfigStore caches at construction.** A running server does NOT see
+  records another process writes to `config.json` afterwards (CLI `bridge
+  add`/`account add` while `serve` runs = invisible; the smoke test hit
+  exactly this). Runtime surface = the management API; CLI-created records
+  require a server restart. Plan smoke/e2e flows accordingly: offline
+  setup first, then start the server.
+- **httpx >= 0.29: `request.url.query` is `bytes`** - decode before putting
+  it into a string frame (`transport.py` does).
+- **websockets >= 14: the received close frame is `exc.rcvd`**, not the
+  legacy `exc.rcvd_close` (object or `(code, reason)` tuple).
+  `cli.py:_close_code` handles all three shapes; keep it that way.
+- **starlette TestClient WebSockets**: server close codes propagate via
+  `WebSocketDisconnect.code`; but a TestClient POST that awaits a bridge
+  response DEADLOCKS unless something answers on the same portal - relay
+  tests need a real uvicorn server in a thread
+  (`tests/integration/test_bridge_stub_server.py`).
+- The management revoke (`DELETE /api/v1/bridges/{id}`) removes the token
+  record AND disconnects the live bridge; the CLI-only revoke (`roxyllm
+  bridge revoke`) takes effect on the next relayed request (the transport
+  checks `is_token_active` per request) - it cannot reach the in-memory
+  registry of a running server.
+
+## Credential-class separation (enforced by tests)
+
+- A bridge token authenticates the WS hello ONLY: rejected (401) on
+  `/v1/*` and `/api/v1/*` (`test_bridge_server.py`).
+- Nothing travels through the tunnel except the requests the proxy itself
+  constructs: no client proxy key, no provider credential, no bridge token
+  reaches the local provider (HARD-001, verified end-to-end in the
+  integration test and the smoke evidence `tasks/logs/0015/`).

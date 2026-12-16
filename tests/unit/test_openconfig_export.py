@@ -29,11 +29,11 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from llmproxy.accounts import AccountService
-from llmproxy.providers import ProviderRegistry
-from llmproxy.proxy.server import create_app
-from llmproxy.storage.models import Modality, ModelInfo
-from llmproxy.storage.store import ConfigStore, SecretsStore
+from roxyllm.accounts import AccountService
+from roxyllm.providers import ProviderRegistry
+from roxyllm.proxy.server import create_app
+from roxyllm.storage.models import Modality, ModelInfo
+from roxyllm.storage.store import ConfigStore, SecretsStore
 
 PROVIDER_CREDENTIAL = "provider-secret-credential-54321"
 

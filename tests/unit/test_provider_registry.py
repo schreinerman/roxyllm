@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from llmproxy.providers import (
+from roxyllm.providers import (
     AdapterRegistry,
     ModelMetadata,
     ProviderAdapter,
@@ -21,8 +21,8 @@ from llmproxy.providers import (
     UnknownProviderTypeError,
     default_adapter_registry,
 )
-from llmproxy.storage.models import KNOWN_PROVIDER_TYPES, ModelInfo
-from llmproxy.storage.store import ConfigStore, SecretsStore
+from roxyllm.storage.models import KNOWN_PROVIDER_TYPES, ModelInfo
+from roxyllm.storage.store import ConfigStore, SecretsStore
 
 CREDENTIAL = "provider-credential-secret-123"
 

@@ -126,11 +126,11 @@
       "problemMatcher": []
     },
     {
-      "label": "Project: Bridge Token Add (llmproxy bridge add)",
+      "label": "Project: Bridge Token Add (roxyllm bridge add)",
       "type": "shell",
-      "command": ".venv/bin/python -m llmproxy bridge add --label ${input:bridgeLabel}",
+      "command": ".venv/bin/python -m roxyllm bridge add --label ${input:bridgeLabel}",
       "windows": {
-        "command": "wsl .venv/bin/python -m llmproxy bridge add --label ${input:bridgeLabel}"
+        "command": "wsl .venv/bin/python -m roxyllm bridge add --label ${input:bridgeLabel}"
       },
       "group": "test",
       "presentation": {
@@ -140,11 +140,11 @@
       "problemMatcher": []
     },
     {
-      "label": "Project: Bridge Run (llm-proxy-bridge)",
+      "label": "Project: Bridge Run (roxyllm bridge)",
       "type": "shell",
-      "command": ".venv/bin/llm-proxy-bridge -u ${input:bridgeProxyUrl} --token-env ${input:bridgeTokenEnv} -p ${input:bridgeProviderUrl}",
+      "command": ".venv/bin/roxyllm bridge -u ${input:bridgeProxyUrl} --token-env ${input:bridgeTokenEnv} -p ${input:bridgeProviderUrl}",
       "windows": {
-        "command": "wsl .venv/bin/llm-proxy-bridge -u ${input:bridgeProxyUrl} --token-env ${input:bridgeTokenEnv} -p ${input:bridgeProviderUrl}"
+        "command": "wsl .venv/bin/roxyllm bridge -u ${input:bridgeProxyUrl} --token-env ${input:bridgeTokenEnv} -p ${input:bridgeProviderUrl}"
       },
       "group": "test",
       "presentation": {

@@ -1,0 +1,120 @@
+# Getting Started: RoxyLLM Proxy Server with Docker
+
+| Version | Date | Author |
+|---|---|---|
+| 0.1 (RoxyLLM 0.2.0) | 2026-12-16 | RoxyLLM project (MAInu agent, Task #0029) |
+
+This guide starts the RoxyLLM proxy server with the included Docker Compose
+stack. For the local Python-only route see
+[proxy-server-local.md](proxy-server-local.md).
+
+## 1 Prerequisites
+
+- Docker Engine with the Compose plugin (`docker compose version`)
+- The project source (git clone or source archive) - the build context
+  contains `Dockerfile` and `docker-compose.yml`
+- A reachable LLM provider to register afterwards
+
+## 2 Configure the Environment
+
+```bash
+cd <project-folder>            # the folder with Dockerfile / docker-compose.yml
+cp .env.example .env
+```
+
+Edit `.env` (never commit it):
+
+```ini
+# Operator management token for the Web UI and /api/v1/* - REQUIRED.
+# Without it the compose stack fails fast; at runtime every management
+# request would answer 401 (secure by default).
+LLMPROXY_MANAGEMENT_TOKEN=<generate, e.g.:
+  python3 -c "import secrets; print(secrets.token_urlsafe(32))">
+
+# Host port the proxy is published on (default 8000):
+LLMPROXY_PORT=8000
+```
+
+## 3 Build and Start
+
+```bash
+docker compose up -d --build
+docker compose ps              # container "llmproxy", status healthy
+docker compose logs -f llmproxy
+```
+
+What the stack does:
+
+- Image `llmproxy:0.1.0` from `python:3.13-slim`, runs as the non-root user
+  `llmproxy`, with a `/health` healthcheck and resource limits
+  (512 MB / 1 CPU, `no-new-privileges`).
+- Runs in **shared-port mode** (one server on the single published port):
+  the Web UI is reachable at `/webui`, `/ui` and `/`.
+- Persistent data lives in the named volume `llmproxy-data` (mounted at
+  `/data` = `LLMPROXY_DATA_DIR`): `config.json` + `secrets.json` survive
+  container rebuilds and `docker compose down`.
+- The management token comes only from `.env` - never from the compose file.
+
+## 4 Verify
+
+```bash
+curl http://localhost:8000/health          # {"status":"ok"}
+```
+
+Open `http://localhost:8000/webui` (or `/ui`, `/`) in a browser and log in
+with your `LLMPROXY_MANAGEMENT_TOKEN`.
+
+## 5 Register a Provider
+
+The container reaches providers by its own network view - `127.0.0.1` inside
+the container is the CONTAINER, not your host. Use the host's address (e.g.
+`http://host.docker.internal:8001` on Docker Desktop, the host LAN IP on
+Linux) or register a **bridge** instead (no inbound port needed at all -
+see [bridge.md](bridge.md)).
+
+Manage providers, accounts and keys through the Web UI, or via the CLI
+against the running container:
+
+```bash
+docker compose exec llmproxy python -m roxyllm provider list
+docker compose exec llmproxy python -m roxyllm provider add --type vllm \
+  --name Local --base-url http://host.docker.internal:8001 \
+  --credential-env PROVIDER_KEY
+# (PROVIDER_KEY must be set in the container environment, or use
+#  --credential-stdin and pipe the value in)
+docker compose exec llmproxy python -m roxyllm model scan <provider_id>
+```
+
+The usual flow (scan models, create account, create key - printed once) is
+described in [proxy-server-local.md, steps 4-5](proxy-server-local.md).
+
+## 6 Operate
+
+```bash
+# Stop (data volume is kept):
+docker compose down
+
+# Start again:
+docker compose up -d
+
+# Update to new code (keeps .env and the data volume):
+git pull
+docker compose up -d --build
+
+# Backup of the persistent data (named volume llmproxy-data):
+docker run --rm -v llmproxy_llmproxy-data:/data -v "$PWD":/backup \
+  alpine tar czf /backup/roxyllm-data.tar.gz -C /data .
+```
+
+Note: the volume name is prefixed with the compose project name (`llmproxy`,
+set in `docker-compose.yml`) - check with `docker volume ls`.
+
+## 7 Troubleshooting
+
+| Symptom | Cause / fix |
+|---|---|
+| `set LLMPROXY_MANAGEMENT_TOKEN in .env` at startup | The token is missing in `.env` (fail-fast by design) |
+| Container unhealthy | `docker compose logs llmproxy`; check the `/health` probe and the bind (the container binds `0.0.0.0:8000` internally) |
+| Provider unreachable from the container | Use the host's reachable address (not `127.0.0.1`) or a bridge - see step 5 |
+| Port already in use on the host | Change `LLMPROXY_PORT` in `.env` |
+| Web UI locked (all requests 401) | Log in with the management token from `.env`; without a token the management surface stays closed by design |

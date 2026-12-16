@@ -1,4 +1,4 @@
-# GitLab CI/CD Pipeline - llmproxy (Python)
+# GitLab CI/CD Pipeline - RoxyLLM (Python)
 # Adapted from MAInu/templates/pipelines/gitlab-ci.yml (governance STD-003).
 # DevSecOps (STD-005): secret scan, SAST, SBOM + dependency scan, IaC scan on
 # every merge request and default-branch build. Findings at severity high or
@@ -47,7 +47,7 @@ default:
         export DEPENDENCY_PROXY=""
       fi
     - python -m pip install --quiet -r requirements-dev.txt
-    # The integration tests start "python -m llmproxy" as a real process
+    # The integration tests start "python -m roxyllm" as a real process
     # (Task #0022): the package itself must be installed, not just the
     # dev requirements (pytest resolves the imports via pythonpath=src,
     # subprocesses do not).
@@ -77,6 +77,12 @@ build:
   <<: *install
   script:
     - bash build.sh
+  artifacts:
+    paths:
+      # Task #0027: pure-Python wheel roxyllm-<ver>-py3-none-any.whl -
+      # one artefact for every architecture / OS with Python >= 3.11.
+      - dist/
+    expire_in: 30 days
 
 security:
   stage: security

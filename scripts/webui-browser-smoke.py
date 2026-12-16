@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Manual browser smoke test for the llmproxy Web UI (REQ-006, Task #0012).
+"""Manual browser smoke test for the roxyllm Web UI (REQ-006, Task #0012).
 
 Drives a real (headless) Chromium through the FULL operator configuration
 flow against a freshly started proxy:
@@ -18,7 +18,7 @@ Requirements (checked, never installed by this script):
 
 - ``playwright`` Python package (pinned in MAInu/dependencies/requirements.txt)
 - a Chromium/Chrome binary (searched on PATH; override with --browser)
-- the project venv (project/.venv) with llmproxy installed, or llmproxy
+- the project venv (project/.venv) with roxyllm installed, or roxyllm
   importable by this interpreter
 
 Usage:
@@ -111,7 +111,7 @@ def free_port() -> int:
 
 
 def proxy_python() -> str:
-    """Interpreter that can import llmproxy (project venv preferred)."""
+    """Interpreter that can import roxyllm (project venv preferred)."""
     for candidate in (
         PROJECT_DIR / ".venv" / "bin" / "python",
         PROJECT_DIR / ".venv" / "Scripts" / "python.exe",
@@ -131,7 +131,7 @@ def start_proxy(port: int, token: str, data_dir: Path) -> subprocess.Popen:
         [
             proxy_python(),
             "-m",
-            "llmproxy",
+            "roxyllm",
             "serve",
             "--host",
             "127.0.0.1",
@@ -205,7 +205,7 @@ def run_smoke(base_url: str, token: str, outdir: Path, browser: str) -> None:
             # 0. The UI is served by the proxy itself.
             page.goto(f"{base_url}/ui")
             expect(page.locator("#login")).to_be_visible()
-            assert page.title().startswith("llmproxy"), page.title()
+            assert page.title().startswith("RoxyLLM"), page.title()
 
             # 1. Login with the management token (ADR-0002).
             page.fill("#token", token)

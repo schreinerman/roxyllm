@@ -1,4 +1,4 @@
-"""Unit tests for bridge token management and the llmproxy bridge CLI (Task #0015).
+"""Unit tests for bridge token management and the roxyllm bridge CLI (Task #0015).
 
 Proves the security design of the bridge credential class (REQ-100,
 HARD-003, same pattern as proxy keys):
@@ -9,7 +9,7 @@ HARD-003, same pattern as proxy keys):
 - duplicate tokens are rejected;
 - the bound provider record has the deterministic id ``bridge-<token_id>``
   and survives reconnects IN PLACE (scanned models are kept);
-- the ``llmproxy bridge add/list/revoke`` CLI shows the plaintext exactly
+- the ``roxyllm bridge add/list/revoke`` CLI shows the plaintext exactly
   once at creation and never again.
 """
 
@@ -20,16 +20,16 @@ from pathlib import Path
 
 import pytest
 
-from llmproxy import __main__ as llmproxy_cli
-from llmproxy.bridge.service import (
+from roxyllm import __main__ as roxyllm_cli
+from roxyllm.bridge.service import (
     BRIDGE_PROVIDER_TYPE,
     BridgeError,
     BridgeService,
     bridge_provider_id,
     generate_bridge_token,
 )
-from llmproxy.storage.models import ModelInfo
-from llmproxy.storage.store import ConfigStore
+from roxyllm.storage.models import ModelInfo
+from roxyllm.storage.store import ConfigStore
 
 
 @pytest.fixture()
@@ -142,7 +142,7 @@ def test_upsert_provider_rejects_invalid_url(service: BridgeService) -> None:
         )
 
 
-# --- llmproxy bridge CLI ----------------------------------------------------------------
+# --- roxyllm bridge CLI ----------------------------------------------------------------
 
 
 @pytest.fixture()
@@ -156,7 +156,7 @@ def cli_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 def test_cli_bridge_add_shows_token_exactly_once(
     cli_env: Path, capsys: pytest.CaptureFixture
 ) -> None:
-    assert llmproxy_cli.main(["bridge", "add", "--label", "laptop"]) == 0
+    assert roxyllm_cli.main(["bridge", "add", "--label", "laptop"]) == 0
     out = capsys.readouterr()
     lines = [line for line in out.out.splitlines() if line.strip()]
     # One-time delivery: a header line (with the record id) plus the
@@ -166,7 +166,7 @@ def test_cli_bridge_add_shows_token_exactly_once(
     token = lines[1]
     assert len(token) == 43
     assert "shown once" in out.err
-    assert "llm-proxy-bridge -u <proxy-url> -t <token>" in out.err
+    assert "roxyllm bridge -u <proxy-url> -t <token>" in out.err
     # The plaintext never reaches the config file.
     raw = (cli_env / "config.json").read_text(encoding="utf-8")
     assert token not in raw
@@ -175,11 +175,11 @@ def test_cli_bridge_add_shows_token_exactly_once(
 def test_cli_bridge_list_hides_token_material(
     cli_env: Path, capsys: pytest.CaptureFixture
 ) -> None:
-    llmproxy_cli.main(["bridge", "add", "--label", "laptop"])
+    roxyllm_cli.main(["bridge", "add", "--label", "laptop"])
     out = capsys.readouterr()
     token = out.out.strip().splitlines()[-1]  # header line + token line
 
-    assert llmproxy_cli.main(["bridge", "list"]) == 0
+    assert roxyllm_cli.main(["bridge", "list"]) == 0
     listing = capsys.readouterr().out
     assert token not in listing
     assert "label=laptop" in listing
@@ -187,7 +187,7 @@ def test_cli_bridge_list_hides_token_material(
     # Empty listing wording: revoke the token, then list again.
     service = BridgeService(ConfigStore(directory=cli_env))
     service.revoke_token(service.list_tokens()[0].token_id)
-    assert llmproxy_cli.main(["bridge", "list"]) == 0
+    assert roxyllm_cli.main(["bridge", "list"]) == 0
     assert capsys.readouterr().out.strip() == "no bridge tokens"
 
 
@@ -195,7 +195,7 @@ def test_cli_bridge_add_reads_token_from_env(
     cli_env: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
 ) -> None:
     monkeypatch.setenv("MY_BRIDGE_TOKEN", "operator-supplied-bridge-token-1")
-    assert llmproxy_cli.main(["bridge", "add", "--token-env", "MY_BRIDGE_TOKEN"]) == 0
+    assert roxyllm_cli.main(["bridge", "add", "--token-env", "MY_BRIDGE_TOKEN"]) == 0
     capsys.readouterr()
     store = ConfigStore(directory=cli_env)
     record = store.resolve_bridge_token("operator-supplied-bridge-token-1")
@@ -203,12 +203,12 @@ def test_cli_bridge_add_reads_token_from_env(
 
 
 def test_cli_bridge_revoke(cli_env: Path, capsys: pytest.CaptureFixture) -> None:
-    llmproxy_cli.main(["bridge", "add"])
+    roxyllm_cli.main(["bridge", "add"])
     token = capsys.readouterr().out.strip().splitlines()[-1]  # header + token
     record = ConfigStore(directory=cli_env).resolve_bridge_token(token)
     assert record is not None
 
-    assert llmproxy_cli.main(["bridge", "revoke", record.token_id]) == 0
+    assert roxyllm_cli.main(["bridge", "revoke", record.token_id]) == 0
     assert "revoked" in capsys.readouterr().out
-    assert llmproxy_cli.main(["bridge", "revoke", record.token_id]) == 1
+    assert roxyllm_cli.main(["bridge", "revoke", record.token_id]) == 1
     assert "not found" in capsys.readouterr().err

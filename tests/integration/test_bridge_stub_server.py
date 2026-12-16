@@ -5,7 +5,7 @@ The full production topology runs for real:
 - a ``ThreadingHTTPServer`` on 127.0.0.1 plays the LOCAL LLM provider
   (behind "NAT" - only the bridge can reach it);
 - a real ``uvicorn`` server hosts the proxy app on 127.0.0.1;
-- a real ``run_bridge`` session (the ``llm-proxy-bridge`` code path, with
+- a real ``run_bridge`` session (the ``roxyllm bridge`` code path, with
   the ``websockets`` client) connects OUTBOUND with the bridge token and
   relays requests in a background thread.
 
@@ -36,11 +36,11 @@ import pytest
 import uvicorn
 from fastapi.testclient import TestClient
 
-from llmproxy.accounts import AccountService
-from llmproxy.bridge.cli import run_bridge
-from llmproxy.bridge.service import BridgeService, bridge_provider_id
-from llmproxy.proxy.server import create_app
-from llmproxy.storage.store import ConfigStore, SecretsStore
+from roxyllm.accounts import AccountService
+from roxyllm.bridge.cli import run_bridge
+from roxyllm.bridge.service import BridgeService, bridge_provider_id
+from roxyllm.proxy.server import create_app
+from roxyllm.storage.store import ConfigStore, SecretsStore
 
 MGMT_TOKEN = "management-token-bridge-e2e-012345"
 
@@ -51,7 +51,7 @@ MGMT_TOKEN = "management-token-bridge-e2e-012345"
 class StubLocalProviderHandler(BaseHTTPRequestHandler):
     """OpenAI-compatible stub: records everything it receives."""
 
-    server_version = "llmproxy-stub-local/1.0"
+    server_version = "roxyllm-stub-local/1.0"
 
     def do_GET(self) -> None:  # noqa: N802 - http.server naming
         self._record(body=None)

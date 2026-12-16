@@ -1,4 +1,4 @@
-# Azure DevOps Pipeline - llmproxy (Python)
+# Azure DevOps Pipeline - RoxyLLM (Python)
 # Adapted from MAInu/templates/pipelines/azure-pipelines.yml (governance STD-003).
 # DevSecOps (STD-005): secret scan, SAST, SBOM + dependency scan, IaC scan on
 # every PR and main build. Secrets come from Azure Key Vault / Variable Groups
@@ -93,7 +93,15 @@ stages:
               versionSpec: $(PYTHON_VERSION)
 
           - script: bash build.sh
-            displayName: 'Build (byte-compile)'
+            displayName: 'Build (byte-compile + wheel)'
+
+          # Task #0027: pure-Python wheel roxyllm-<ver>-py3-none-any.whl -
+          # one artefact for every architecture / OS with Python >= 3.11.
+          - task: PublishPipelineArtifact@1
+            displayName: 'Publish Python wheel'
+            inputs:
+              targetPath: dist
+              artifact: python-wheel
 
       - job: Security
         displayName: 'Dependency Audit'

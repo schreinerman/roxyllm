@@ -69,7 +69,7 @@ def _wait_health(port: int, timeout: float = 60.0) -> bool:
 def _serve_env(tmp_path: Path) -> dict[str, str]:
     env = dict(os.environ)
     # Isolated data dir (STD-001): the test never touches real config.
-    env["LLMPROXY_DATA_DIR"] = str(tmp_path / "llmproxy-data")
+    env["LLMPROXY_DATA_DIR"] = str(tmp_path / "roxyllm-data")
     # No management token: the web interface must stay locked (401s).
     env.pop("LLMPROXY_MANAGEMENT_TOKEN", None)
     return env
@@ -77,7 +77,7 @@ def _serve_env(tmp_path: Path) -> dict[str, str]:
 
 def _run_serve(args: list[str], tmp_path: Path) -> subprocess.Popen:
     return subprocess.Popen(
-        [sys.executable, "-m", "llmproxy", "serve", *args],
+        [sys.executable, "-m", "roxyllm", "serve", *args],
         cwd=PROJECT_ROOT,
         env=_serve_env(tmp_path),
         stdout=subprocess.DEVNULL,
@@ -195,7 +195,7 @@ def test_busy_web_port_fails_cleanly(tmp_path: Path) -> None:
 def test_default_ports_documented() -> None:
     """The task defaults: proxy 8000, web 80 (help text of serve)."""
     result = subprocess.run(
-        [sys.executable, "-m", "llmproxy", "serve", "--help"],
+        [sys.executable, "-m", "roxyllm", "serve", "--help"],
         cwd=PROJECT_ROOT,
         capture_output=True,
         text=True,

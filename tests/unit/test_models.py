@@ -1,11 +1,11 @@
-"""Unit tests for the llmproxy storage data models (REQ-001..REQ-004)."""
+"""Unit tests for the roxyllm storage data models (REQ-001..REQ-004)."""
 
 from __future__ import annotations
 
 import pytest
 from pydantic import ValidationError
 
-from llmproxy.storage.models import (
+from roxyllm.storage.models import (
     KNOWN_PROVIDER_TYPES,
     Account,
     Modality,

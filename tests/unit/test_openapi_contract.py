@@ -1,6 +1,6 @@
 """Contract test: the OpenAPI contract vs the implemented app (P-002).
 
-The contract ``project/openapi/llmproxy.yaml`` is written FIRST (governance
+The contract ``project/openapi/roxyllm.yaml`` is written FIRST (governance
 P-002, API-First); this test keeps the implementation in sync with it:
 
 - every contract path and operation exists in the generated OpenAPI schema;
@@ -20,10 +20,10 @@ from pathlib import Path
 import pytest
 import yaml
 
-from llmproxy.proxy.server import create_app
-from llmproxy.storage.store import ConfigStore, SecretsStore
+from roxyllm.proxy.server import create_app
+from roxyllm.storage.store import ConfigStore, SecretsStore
 
-CONTRACT_PATH = Path(__file__).resolve().parents[2] / "openapi" / "llmproxy.yaml"
+CONTRACT_PATH = Path(__file__).resolve().parents[2] / "openapi" / "roxyllm.yaml"
 
 #: Operation ids of the management surface (Task #0011, REQ-006) plus the
 #: bridge token operations (Task #0015). The generic tests below already
@@ -75,7 +75,7 @@ def contract() -> dict:
 
 @pytest.fixture(scope="module")
 def generated(tmp_path_factory: pytest.TempPathFactory) -> dict:
-    directory = tmp_path_factory.mktemp("llmproxy-contract")
+    directory = tmp_path_factory.mktemp("roxyllm-contract")
     app = create_app(
         config=ConfigStore(directory=directory),
         secrets=SecretsStore(directory=directory),

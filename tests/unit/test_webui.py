@@ -26,9 +26,9 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from llmproxy.proxy.server import create_app
-from llmproxy.proxy.webui import WEBUI_PAGE_PATH
-from llmproxy.storage.store import ConfigStore, SecretsStore
+from roxyllm.proxy.server import create_app
+from roxyllm.proxy.webui import WEBUI_PAGE_PATH
+from roxyllm.storage.store import ConfigStore, SecretsStore
 
 MANAGEMENT_TOKEN = "webui-management-token-0123456789"
 PROVIDER_CREDENTIAL = "super-secret-provider-credential"
@@ -75,7 +75,7 @@ def test_ui_is_served_by_the_proxy(environment) -> None:
     assert response.headers.get("cache-control") == "no-store"
     body = response.text
     assert "<!DOCTYPE html>" in body
-    assert "llmproxy" in body
+    assert "RoxyLLM" in body
     # Self-contained: no external assets (no CDN, no framework bundle).
     assert "http://" not in body.replace("http://127.0.0.1", "")
     assert "https://" not in body

@@ -1,4 +1,4 @@
-# GitHub Actions CI/CD Pipeline - llmproxy (Python)
+# GitHub Actions CI/CD Pipeline - RoxyLLM (Python)
 # Adapted from MAInu/templates/pipelines/github-ci.yml (governance STD-003).
 # DevSecOps (STD-005): secret scan, SAST, SBOM + dependency scan, IaC scan on
 # every push and pull request. Findings at severity high or above fail the
@@ -65,6 +65,13 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
       - run: bash build.sh
+      # Task #0027: pure-Python wheel roxyllm-<ver>-py3-none-any.whl -
+      # one artefact for every architecture / OS with Python >= 3.11.
+      - name: Upload Python wheel
+        uses: actions/upload-artifact@v4
+        with:
+          name: python-wheel
+          path: dist/
 
   security:
     name: Dependency Audit

@@ -23,17 +23,17 @@ from typing import Iterator
 
 import pytest
 
-from llmproxy import __main__ as cli
-from llmproxy.discovery import ModelDiscovery
-from llmproxy.providers import ProviderRegistry
-from llmproxy.storage.store import ConfigStore, SecretsStore
+from roxyllm import __main__ as cli
+from roxyllm.discovery import ModelDiscovery
+from roxyllm.providers import ProviderRegistry
+from roxyllm.storage.store import ConfigStore, SecretsStore
 
 # A route maps (method, path) to a callable that receives the request body
 # and returns (status, payload).
 
 
 class StubHandler(BaseHTTPRequestHandler):
-    server_version = "llmproxy-stub/1.0"
+    server_version = "roxyllm-stub/1.0"
 
     def do_GET(self) -> None:
         self._dispatch("GET", b"")

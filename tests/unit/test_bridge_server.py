@@ -1,7 +1,7 @@
 """Unit tests for the bridge WebSocket endpoint ``WS /bridge`` (Task #0015).
 
 Runs the real app with ``TestClient`` and its in-process WebSocket support
-and proves the wire protocol of ``llmproxy/bridge/server.py``:
+and proves the wire protocol of ``roxyllm/bridge/server.py``:
 
 - a valid hello registers the bound provider record and acks ``hello_ok``;
 - bad/revoked tokens close with 4401 WITHOUT revealing whether the token
@@ -25,10 +25,10 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from llmproxy.bridge.service import BRIDGE_PROVIDER_TYPE, BridgeService, bridge_provider_id
-from llmproxy.proxy.server import create_app
-from llmproxy.storage.models import ModelInfo
-from llmproxy.storage.store import ConfigStore, SecretsStore
+from roxyllm.bridge.service import BRIDGE_PROVIDER_TYPE, BridgeService, bridge_provider_id
+from roxyllm.proxy.server import create_app
+from roxyllm.storage.models import ModelInfo
+from roxyllm.storage.store import ConfigStore, SecretsStore
 
 MGMT_TOKEN = "management-token-bridge-server-0123"
 LOCAL_URL = "https://127.0.0.1:8000/"
@@ -188,11 +188,11 @@ def test_close_code_detection_covers_websockets_api_shapes() -> None:
 
     websockets >= 14 exposes the received Close frame as ``rcvd``; legacy
     releases used ``rcvd_close`` (object or tuple). Regression guard for
-    the unauthorized-exit path of ``llm-proxy-bridge``.
+    the unauthorized-exit path of ``roxyllm bridge``.
     """
     from types import SimpleNamespace
 
-    from llmproxy.bridge.cli import _close_code
+    from roxyllm.bridge.cli import _close_code
 
     class Exc(Exception):
         def __init__(self, **attrs: object) -> None:

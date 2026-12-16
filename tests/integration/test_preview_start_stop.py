@@ -2,8 +2,8 @@
 
 Proves:
 
-- ``project/scripts/run-web-preview.py`` registers the ``llmproxy``
-  module: it runs ``python -m llmproxy serve`` with the project data dir
+- ``project/scripts/run-web-preview.py`` registers the ``roxyllm``
+  module: it runs ``python -m roxyllm serve`` with the project data dir
   (``LLMPROXY_DATA_DIR`` under ``project/var/``, git-ignored) and waits
   for the Web UI at ``/ui``;
 - starting the preview in the server context (``PREVIEW_PORT`` set)
@@ -60,9 +60,9 @@ def _free_port() -> int:
         return sock.getsockname()[1]
 
 
-def test_llmproxy_module_registered():
+def test_roxyllm_module_registered():
     module = _load_preview_script()
-    entry = module.MODULES["llmproxy"]
+    entry = module.MODULES["roxyllm"]
     # Task #0022: "dir" is layout-dependent ("project" in the MAInu
     # workspace, "." in the standalone repo) but must always resolve to
     # the project root that holds pyproject.toml.
@@ -71,7 +71,7 @@ def test_llmproxy_module_registered():
     assert "{python}" in command
     assert command[command.index("{python}") + 1: command.index("{python}") + 4] == [
         "-m",
-        "llmproxy",
+        "roxyllm",
         "serve",
     ]
     assert "{host}" in command and "{port}" in command
@@ -83,7 +83,7 @@ def test_llmproxy_module_registered():
     assert entry["path"] == "/ui"
     # Isolated project data dir, git-ignored (var/ under the project root).
     data_dir = Path(entry["env"]["LLMPROXY_DATA_DIR"])
-    assert data_dir == PROJECT_ROOT / "var" / "llmproxy"
+    assert data_dir == PROJECT_ROOT / "var" / "roxyllm"
 
 
 def test_preview_starts_and_stops_proxy(tmp_path):
@@ -93,7 +93,7 @@ def test_preview_starts_and_stops_proxy(tmp_path):
     env["PREVIEW_PORT"] = str(port)
     env["PREVIEW_FILE"] = str(marker)
     proc = subprocess.Popen(
-        [sys.executable, str(SCRIPT), "llmproxy"],
+        [sys.executable, str(SCRIPT), "roxyllm"],
         cwd=PROJECT_ROOT,
         env=env,
         stdout=subprocess.DEVNULL,
@@ -106,7 +106,7 @@ def test_preview_starts_and_stops_proxy(tmp_path):
             time.sleep(0.2)
         assert marker.exists(), "preview marker not written - server did not come up"
         info = json.loads(marker.read_text(encoding="utf-8"))
-        assert info == {"module": "llmproxy", "port": port}
+        assert info == {"module": "roxyllm", "port": port}
 
         # Health endpoint answers (unauthenticated liveness probe).
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=5) as resp:

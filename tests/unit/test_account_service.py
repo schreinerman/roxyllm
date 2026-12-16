@@ -12,14 +12,14 @@ from pathlib import Path
 
 import pytest
 
-from llmproxy.accounts import (
+from roxyllm.accounts import (
     AccountError,
     AccountService,
     generate_proxy_key,
 )
-from llmproxy.providers import ProviderRegistry
-from llmproxy.storage.models import Account, Provider
-from llmproxy.storage.store import ConfigStore, SecretsStore
+from roxyllm.providers import ProviderRegistry
+from roxyllm.storage.models import Account, Provider
+from roxyllm.storage.store import ConfigStore, SecretsStore
 
 
 @pytest.fixture()

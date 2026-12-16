@@ -27,12 +27,12 @@ from collections.abc import Callable
 import httpx
 import pytest
 
-from llmproxy.bridge.registry import (
+from roxyllm.bridge.registry import (
     BridgeConnection,
     BridgeRegistry,
     BridgeRelayError,
 )
-from llmproxy.bridge.transport import (
+from roxyllm.bridge.transport import (
     BridgeTransport,
     BridgeUnavailable,
     make_bridge_client,

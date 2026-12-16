@@ -3,9 +3,9 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "llmproxy"
-version = "0.1.0"
-description = "Proxy in front of heterogeneous LLM providers with its own authentication keys"
+name = "roxyllm"
+version = "0.2.0"
+description = "RoxyLLM - reverse proxy LLM management for your LLM providers"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
@@ -17,14 +17,16 @@ dependencies = [
 ]
 
 [project.scripts]
-llmproxy = "llmproxy.__main__:main"
-llm-proxy-bridge = "llmproxy.bridge.cli:main"
+# Task #0026: ONE CLI tool - `roxyllm proxy ...` (formerly `llm-proxy`) and
+# `roxyllm bridge ...` (formerly `llm-proxy-bridge`). The module entries
+# `python -m roxyllm` and `python -m roxyllm.bridge` keep working.
+roxyllm = "roxyllm.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-llmproxy = ["proxy/webui/*.html"]
+roxyllm = ["proxy/webui/*.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -1,10 +1,20 @@
-# llmproxy
+# RoxyLLM
 
-A proxy in front of heterogeneous LLM providers (oMLX, ollama, mtplx, vmlx,
-llama.cpp, lm-studio, vllm, ...) that authenticates clients with its own keys,
-maps each key to an account with a selected provider/model set, forwards
-requests with the registered provider credentials, and exports ready-to-use
-`openconfig.json` client configurations.
+Reverse proxy LLM management for your LLM providers: a proxy in front of
+heterogeneous LLM providers (oMLX, ollama, mtplx, vmlx, llama.cpp,
+lm-studio, vllm, ...) that authenticates clients with its own keys, maps
+each key to an account with a selected provider/model set, forwards
+requests with the registered provider credentials, and exports
+ready-to-use `openconfig.json` client configurations.
+
+## Documentation
+
+- [Documentation index](doc/README.md) (English)
+- [Getting Started: proxy server, local (Python)](doc/getting-started/proxy-server-local.md)
+- [Getting Started: proxy server, Docker](doc/getting-started/proxy-server-docker.md)
+- [Getting Started: bridge](doc/getting-started/bridge.md)
+- [User Guide](doc/user/UserGuide.md)
+- [Operations Manual (English)](doc/operations/OperationsManual.md) / [Betriebshandbuch (Deutsch)](doc/operations/Betriebshandbuch.md)
 
 ## Prerequisites
 
@@ -25,8 +35,9 @@ path - MAInu Hard Rule #5) and activates the git pre-push security hook
 
 ## Install as a Python package
 
-The project is a standard `pyproject.toml` package (`llmproxy`). Two ways to
-get it:
+The project is a standard `pyproject.toml` package (`roxyllm`; the Python
+import package is `roxyllm` too - renamed from `llmproxy` in Task #0026).
+Two ways to get it:
 
 **Source download**
 
@@ -45,16 +56,48 @@ pip install .                                        # from the downloaded sourc
 pip install "git+https://github.com/schreinerman/roxyllm.git"
 ```
 
-This installs the `llmproxy` package plus its console scripts:
+This installs the `roxyllm` distribution with ONE console script,
+`roxyllm` (Task #0026 - the former `llm-proxy` and `llm-proxy-bridge`
+commands are now its subcommands):
 
 ```bash
-llmproxy --version          # proxy / management CLI
-llmproxy serve --port 8000  # start the proxy
-llm-proxy-bridge --help     # bridge CLI for local providers (Task #0015)
+roxyllm proxy --version          # proxy / management CLI
+roxyllm proxy serve --port 8000  # start the proxy
+roxyllm bridge --help            # bridge CLI for local providers (Task #0015)
 ```
 
-To build distributable wheels/sdists yourself: `pip install build &&
-python -m build` (artifacts land in `dist/`).
+The module entries `python -m roxyllm` (proxy / management) and
+`python -m roxyllm.bridge` (bridge) keep working unchanged. The environment
+variables keep their `LLMPROXY_` names for deployment compatibility
+(`LLMPROXY_DATA_DIR`, `LLMPROXY_MANAGEMENT_TOKEN`, `LLMPROXY_PORT`).
+
+**Install from a prebuilt wheel (.whl)**
+
+Every pipeline build (GitHub Actions, GitLab CI, Azure Pipelines) produces
+the wheel `dist/roxyllm-<version>-py3-none-any.whl` as a build artefact
+(`python-wheel` in GitHub Actions / Azure Pipelines, job artefact in
+GitLab CI). The wheel is **pure Python** (`py3-none-any`): ONE file
+installs on **every architecture and OS** (Linux x86_64/aarch64, macOS,
+Windows) that runs Python >= 3.11 - there is nothing architecture-specific
+in the package.
+
+Download the artefact (or build it yourself with `bash build.sh`), then
+install it into a virtual environment:
+
+```bash
+# macOS / Linux
+python3 -m venv .venv && source .venv/bin/activate
+pip install roxyllm-0.2.0-py3-none-any.whl
+
+# Windows (PowerShell / cmd)
+py -m venv .venv && .venv\Scripts\activate
+pip install roxyllm-0.2.0-py3-none-any.whl
+
+# verify
+roxyllm proxy --version
+```
+
+To remove it again: `pip uninstall roxyllm`.
 
 ## Build
 
@@ -62,7 +105,9 @@ python -m build` (artifacts land in `dist/`).
 bash build.sh
 ```
 
-Byte-compiles all sources under `src/`.
+Byte-compiles all sources under `src/`, then builds the wheel
+`dist/roxyllm-<version>-py3-none-any.whl` (pure Python - one wheel for
+all architectures, Task #0027).
 
 ## Run
 
@@ -112,7 +157,7 @@ encrypted (`wss://`) whenever the proxy URL is https:
 ```bash
 bash run.sh bridge add --label laptop                 # prints the token ONCE (hash-only storage)
 # on the machine running the local provider:
-.venv/bin/llm-proxy-bridge -u https://proxy.example.com -t <bridge-token> -p http://127.0.0.1:8000/
+.venv/bin/roxyllm bridge -u https://proxy.example.com -t <bridge-token> -p http://127.0.0.1:8000/
 #   prefer --token-env VAR over -t (argv is world-readable); the token is never logged
 bash run.sh bridge list                               # token records + live status (no token material)
 bash run.sh bridge revoke <token_id>                  # revocation; a live bridge is answered 503
@@ -123,10 +168,10 @@ The bridged provider is a first-class provider (`bridge-<token_id>`, type
 accounts, and serve it like any other provider. Nothing but the requests the
 proxy constructs travels through the bridge - no client proxy key, no provider
 credential, no bridge token reaches the local provider. The `WS /bridge`
-protocol is documented in `src/llmproxy/bridge/server.py` (a WebSocket upgrade
+protocol is documented in `src/roxyllm/bridge/server.py` (a WebSocket upgrade
 is not an HTTP operation, so it is not part of the OpenAPI contract).
 
-### Proxy endpoints (contract: `openapi/llmproxy.yaml`)
+### Proxy endpoints (contract: `openapi/roxyllm.yaml`)
 
 - `GET /health` — liveness, no authentication.
 - `GET /v1/models` — `Authorization: Bearer <proxy key>`; the account's reachable models.
@@ -180,13 +225,13 @@ python -m ruff check .
 ## Project layout
 
 ```
-src/llmproxy/          application package
+src/roxyllm/           application package
   storage/             persistent storage + data models (REQ-001..REQ-005 foundation)
   providers/           provider registry, adapter contract, seven built-in adapters
   discovery/           model discovery + manual parameter capture
   accounts/            account + proxy key management (hash-only key storage)
   bridge/              provider bridge: token service, WS /bridge endpoint,
-                       relay transport, llm-proxy-bridge CLI (Task #0015)
+                       relay transport, roxyllm bridge CLI (Task #0015)
   proxy/               FastAPI HTTP surfaces: proxy (auth, accounts, forwarding)
                        + web interface (Web UI, management API) on separate
                        ports (Task #0016)

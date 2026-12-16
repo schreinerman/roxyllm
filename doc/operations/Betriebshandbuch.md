@@ -1,12 +1,13 @@
-# Betriebshandbuch - llmproxy
+# Betriebshandbuch - RoxyLLM
 
 | Version | Datum | Autor |
 |---|---|---|
 | 0.1 (llmproxy 0.1.0) | 2026-12-12 | RoxyLLM project (MAInu agent, Task #0008) |
+| 0.2 (RoxyLLM 0.2.0) | 2026-12-16 | RoxyLLM project (MAInu agent, Tasks #0026/#0027: Umbenennung auf RoxyLLM, ein CLI-Tool `roxyllm`, Wheel-Build) |
 
 ## 1 Einleitung und Zweck
 
-**llmproxy** ist ein einzelner Proxy-Endpunkt vor heterogenen LLM-Providern
+**RoxyLLM** ist ein einzelner Proxy-Endpunkt vor heterogenen LLM-Providern
 (oMLX, ollama, mtplx, vmlx, llama.cpp, lm-studio, vllm, ...). Der Proxy:
 
 - authentifiziert Clients mit eigenen Proxy-Schlüsseln (Proxy Authentication Keys),
@@ -19,7 +20,7 @@
 
 Die Verwaltungs-Oberfläche ist API/CLI-basiert — kein GUI (Out of Scope der
 Anforderungen). Zielgruppe: der Projektbetreiber (betreibt den Proxy) und
-Proxy-Clients (Menschen und KI-Agenten, z. B. opencode). llmproxy selbst
+Proxy-Clients (Menschen und KI-Agenten, z. B. opencode). RoxyLLM selbst
 macht **keine** Inferenz und hostet keine Modelle.
 
 Dieses Handbuch beschreibt Installation, Konfiguration, Betrieb,
@@ -29,13 +30,13 @@ Dieses Handbuch beschreibt Installation, Konfiguration, Betrieb,
 
 ```mermaid
 flowchart LR
-  Client["Proxy-Client (opencode, Agents)"] -->|"Proxy-Key (Bearer)"| Proxy["llmproxy (FastAPI, src/llmproxy/proxy/)"]
+  Client["Proxy-Client (opencode, Agents)"] -->|"Proxy-Key (Bearer)"| Proxy["RoxyLLM (FastAPI, src/roxyllm/proxy/)"]
   Proxy -->|"weitergeleitete Requests mit Provider-Credentials"| Providers["LLM-Provider (oMLX, ollama, mtplx, vmlx, llama.cpp, lm-studio, vllm, ...)"]
-  subgraph LP["llmproxy (src/llmproxy/)"]
+  subgraph LP["RoxyLLM (src/roxyllm/)"]
     Proxy
-    CLI["CLI (src/llmproxy/__main__.py)"] --> PV["Provider-Registry (src/llmproxy/providers/)"]
-    DISC["Model-Discovery (src/llmproxy/discovery/)"] --> PV
-    PV --> ST["Storage (src/llmproxy/storage/)"]
+    CLI["CLI (src/roxyllm/__main__.py)"] --> PV["Provider-Registry (src/roxyllm/providers/)"]
+    DISC["Model-Discovery (src/roxyllm/discovery/)"] --> PV
+    PV --> ST["Storage (src/roxyllm/storage/)"]
     DISC --> ST
   end
   ST --> CFG[("config.json: Provider, Modelle, Konten, Proxy-Key-Hashes")]
@@ -46,14 +47,14 @@ Bausteine (echte Modulnamen):
 
 | Baustein | Verantwortung |
 |---|---|
-| llmproxy CLI (`src/llmproxy/__main__.py`) | Kommandozeilen-Verwaltung: `provider`, `model`, `account`, `key`, `serve` |
-| llmproxy.storage (`src/llmproxy/storage/`) | Datenmodelle (pydantic) + ConfigStore (`config.json`) und SecretsStore (`secrets.json`); atomare JSON-Writes |
-| Provider-Registry (`src/llmproxy/providers/`) | Provider registrieren/entfernen; erweiterbare Adapter (oMLX, ollama, mtplx, vmlx, llama.cpp, lm-studio, vllm) |
-| Model-Discovery (`src/llmproxy/discovery/`) | Modelle pro Provider scannen; Parameter auto-erkennen oder manuell setzen |
-| Proxy-Server (`src/llmproxy/proxy/`) | HTTP-Oberfläche (FastAPI): Auth, Account-Scoping, Forwarding, openconfig-Export |
-| Web-Schnittstelle (`src/llmproxy/proxy/webserver.py`) | Eigener Port für Operatoren (Task #0016): Web-UI (`/`, `/ui`, `/webui`), Management-API `/api/v1/*`, `/health`, openconfig-Download (baseURL zeigt auf den Proxy-Port) |
+| `roxyllm proxy` CLI (`src/roxyllm/__main__.py`) | Kommandozeilen-Verwaltung: `provider`, `model`, `account`, `key`, `serve` |
+| roxyllm.storage (`src/roxyllm/storage/`) | Datenmodelle (pydantic) + ConfigStore (`config.json`) und SecretsStore (`secrets.json`); atomare JSON-Writes |
+| Provider-Registry (`src/roxyllm/providers/`) | Provider registrieren/entfernen; erweiterbare Adapter (oMLX, ollama, mtplx, vmlx, llama.cpp, lm-studio, vllm) |
+| Model-Discovery (`src/roxyllm/discovery/`) | Modelle pro Provider scannen; Parameter auto-erkennen oder manuell setzen |
+| Proxy-Server (`src/roxyllm/proxy/`) | HTTP-Oberfläche (FastAPI): Auth, Account-Scoping, Forwarding, openconfig-Export |
+| Web-Schnittstelle (`src/roxyllm/proxy/webserver.py`) | Eigener Port für Operatoren (Task #0016): Web-UI (`/`, `/ui`, `/webui`), Management-API `/api/v1/*`, `/health`, openconfig-Download (baseURL zeigt auf den Proxy-Port) |
 
-HTTP-Endpunkte (Vertrag: `project/openapi/llmproxy.yaml`). Task #0016:
+HTTP-Endpunkte (Vertrag: `project/openapi/roxyllm.yaml`). Task #0016:
 Der **Proxy** (Client-Endpunkte, `WS /bridge`) lauscht auf
 `--port` (Standard `8000`), die **Web-Schnittstelle** (Bedien-Endpunkte)
 auf `--web-port` (Standard `80`) — beide Server in einem Prozess. Bei
@@ -80,7 +81,7 @@ Image und Web-Preview):
 | Laufzeitumgebung | Virtuelles Python-Umwelt `.venv` (wird von `install.sh` angelegt) |
 | Netzwerk | Zugriff auf die registrierten LLM-Provider (HTTP/HTTPS) |
 | Port | Proxy-Standard `8000` (`--port`), Web-Schnittstelle-Standard `80` (`--web-port`, Task #0016); Standard-Bind nur `127.0.0.1` (Loopback). Port 80 ohne Root-Rechte nicht bindbar — dann `--web-port <frei>` wählen. Gleiche Ports = Shared-Port-Modus (ein Server, Web-UI zusätzlich unter `/webui`) |
-| Hardware | Minimal — llmproxy betreibt keine Inferenz; keine GPU erforderlich |
+| Hardware | Minimal — RoxyLLM betreibt keine Inferenz; keine GPU erforderlich |
 | Persistenter Speicher | Datenverzeichnis für `config.json` + `secrets.json` (Standard `~/.llmproxy`) |
 
 Runtime-Abhängigkeiten (exakt gepinnt in `requirements.txt`): pydantic==2.14.4,
@@ -154,7 +155,7 @@ bash run.sh serve --port 8000 --web-port 8000
 bash run.sh serve --host 0.0.0.0 --port 8000 --web-host 0.0.0.0 --web-port 8080
 ```
 
-Nach der Installation steht zudem der Entry-Point `llmproxy` (via
+Nach der Installation steht zudem der Entry-Point `roxyllm` (via
 `pip install -e .`) direkt im aktiven venv zur Verfügung.
 
 Stopp: Prozess beenden (Strg-C im Vordergrund bzw. `SIGTERM`); uvicorn
@@ -169,7 +170,7 @@ Neustart: Stopp und Start wiederholen. Daten bleiben im
 
 Lokale LLM-Provider hinter NAT/Firewall (Laptop, Heimserver — z. B.
 llama.cpp, vLLM, LM Studio) werden ueber den Provider-Bridge (Task #0015,
-ADR-0003) eingebunden: die `llm-proxy-bridge`-CLI verbindet sich
+ADR-0003) eingebunden: die `roxyllm bridge`-CLI verbindet sich
 **ausgehend** per WebSocket (`WS /bridge`; bei https-Proxy-URL automatisch
 verschluesselt `wss://`) mit dem Proxy. Es muss kein Port geoeffnet und
 nichts im lokalen Netzwerk installiert werden.
@@ -185,7 +186,7 @@ bash run.sh bridge add --label laptop
 #       nur der SHA-256-Hash (wie bei Proxy-Keys).
 
 # 2. Bridge auf der Maschine des lokalen Providers starten:
-.venv/bin/llm-proxy-bridge -u https://proxy.example.com \
+.venv/bin/roxyllm bridge -u https://proxy.example.com \
   -t <bridge-token> -p http://127.0.0.1:8000/
 #    Empfohlen statt -t: --token-env VAR (argv ist auf den meisten
 #    Systemen fuer andere Benutzer lesbar). Das Token wird nie geloggt.
@@ -237,12 +238,12 @@ keine Volumes — Datensicherung ist eine Kopie des Datenverzeichnisses:
 
 ```bash
 # Sicherung (Beispiel; Pfad anpassen)
-cp -a "$LLMPROXY_DATA_DIR" /backup/llmproxy-data-$(date +%F)
+cp -a "$LLMPROXY_DATA_DIR" /backup/roxyllm-data-$(date +%F)
 # Wiederherstellung: Verzeichnis zurückspielen und LLMPROXY_DATA_DIR setzen
 ```
 
 Wiederherstellung: Datenverzeichnis an die alte (oder neue, per
-`LLMPROXY_DATA_DIR`) Stelle zurückspielen; llmproxy startet damit mit dem
+`LLMPROXY_DATA_DIR`) Stelle zurückspielen; RoxyLLM startet damit mit dem
 gesicherten Stand. Plaintext-Proxy-Schlüssel sind **nicht** gespeichert
 (nur Hashes) — bei Verlust eines Schlüssels einen neuen erstellen (Abschnitt 12).
 
@@ -303,16 +304,16 @@ gesicherten Stand. Plaintext-Proxy-Schlüssel sind **nicht** gespeichert
 |---|---|---|
 | `ERROR: virtual environment missing. Run: bash install.sh` | `.venv` fehlt | `bash install.sh` im `project/`-Ordner ausführen |
 | `ERROR: python3 not found` | Python < 3.11 fehlt | Python 3.11+ installieren, dann `install.sh` |
-| HTTP 401 bei API-Aufruf | Proxy-Key fehlt, falsch oder widerrufen | Key prüfen (`llmproxy key list`); bei Verlust neuen Key erzeugen (`llmproxy key add <account_id>` — Plaintext wird nicht gespeichert, nur einmal ausgegeben) |
-| Modell mit einem Key nicht erreichbar (404/Fehler) | Modell liegt außerhalb der Account-Auswahl (HARD-004) | Auswahl mit `llmproxy account select <account_id> ...` korrigieren |
-| Provider nicht auffindbar: `provider '<id>' is not registered` | Provider nicht registriert | `llmproxy provider add --type ... --name ... --base-url ... --credential-stdin` |
-| Port bereits belegt | `serve --port 8000` oder `serve --web-port 80` belegt | anderer Port: `llmproxy serve --port <frei>` bzw. `--web-port <frei>` (Task #0016: beide Ports werden vor dem Start gebunden — ein belegter Port bricht den Start sauber ab, es läuft nie nur ein Server allein) |
+| HTTP 401 bei API-Aufruf | Proxy-Key fehlt, falsch oder widerrufen | Key prüfen (`roxyllm proxy key list`); bei Verlust neuen Key erzeugen (`roxyllm proxy key add <account_id>` — Plaintext wird nicht gespeichert, nur einmal ausgegeben) |
+| Modell mit einem Key nicht erreichbar (404/Fehler) | Modell liegt außerhalb der Account-Auswahl (HARD-004) | Auswahl mit `roxyllm proxy account select <account_id> ...` korrigieren |
+| Provider nicht auffindbar: `provider '<id>' is not registered` | Provider nicht registriert | `roxyllm proxy provider add --type ... --name ... --base-url ... --credential-stdin` |
+| Port bereits belegt | `serve --port 8000` oder `serve --web-port 80` belegt | anderer Port: `roxyllm proxy serve --port <frei>` bzw. `--web-port <frei>` (Task #0016: beide Ports werden vor dem Start gebunden — ein belegter Port bricht den Start sauber ab, es läuft nie nur ein Server allein) |
 | `cannot bind 127.0.0.1:80: ... Permission denied` | Port 80 ohne Root-Rechte (Standard-Web-Port, Task #0016) | `--web-port <frei>` verwenden (z. B. 8080) oder als Root/Admin starten |
-| Forwarding-Zeitüberschreitung | Provider antwortet langsam | Timeout liegt fix bei 120 s (`FORWARD_TIMEOUT` in `src/llmproxy/proxy/forwarding.py`); Provider-Erreichbarkeit prüfen |
+| Forwarding-Zeitüberschreitung | Provider antwortet langsam | Timeout liegt fix bei 120 s (`FORWARD_TIMEOUT` in `src/roxyllm/proxy/forwarding.py`); Provider-Erreichbarkeit prüfen |
 | Manuelle Modell-Parameter nach Re-Scan verworfen | Früherer Fehler in `persist_scan` (behoben, Task #0003) | Projekt aktualisieren; Regressionstests decken den Fall ab |
 | Secret-Warning beim Push | Pre-Push-Hook (STD-006) fand Befund | Meldung von `scripts/security-check-local.py` lesen und Befund beheben |
-| Chat-Anfrage liefert HTTP 503 "bridge offline" | Die Bridge des Providers ist nicht verbunden (aus, widerrufen oder neu verbunden) | `llmproxy bridge list` (Status) bzw. `GET /api/v1/bridges` pruefen; `llm-proxy-bridge` auf der Provider-Maschine neu starten; bei widerrufenem Token neuen Token erzeugen (Abschnitt 7) |
-| `llm-proxy-bridge`: "the proxy rejected the bridge token" | Token widerrufen oder falsch | Token pruefen (`llmproxy bridge list`), ggf. neues Token erzeugen; die CLI wiederholt dies nicht absichtlich |
+| Chat-Anfrage liefert HTTP 503 "bridge offline" | Die Bridge des Providers ist nicht verbunden (aus, widerrufen oder neu verbunden) | `roxyllm bridge list` (Status) bzw. `GET /api/v1/bridges` pruefen; `roxyllm bridge` auf der Provider-Maschine neu starten; bei widerrufenem Token neuen Token erzeugen (Abschnitt 7) |
+| `roxyllm bridge`: "the proxy rejected the bridge token" | Token widerrufen oder falsch | Token pruefen (`roxyllm bridge list`), ggf. neues Token erzeugen; die CLI wiederholt dies nicht absichtlich |
 | Bridge verbindet sich, aber der Proxy sieht den Token-Eintrag nicht | Token per CLI nach dem Proxy-Start erzeugt (der Server cached das Verzeichnis beim Start) | Proxy neu starten oder Token ueber die Management-API (`POST /api/v1/bridges`) erzeugen |
 
 ## 13 Kontakte und Verantwortlichkeiten
@@ -320,19 +321,19 @@ gesicherten Stand. Plaintext-Proxy-Schlüssel sind **nicht** gespeichert
 | Rolle | Name / Team | Kontakt |
 |---|---|---|
 | Projektlead / Owner | TBD (in `system-model.json` als Lane "TBD (owners)" geführt) | TBD |
-| Entwicklung | RoxyLLM project (Projekt llmproxy, MAInu-gestützt) | TBD |
+| Entwicklung | RoxyLLM-Projekt (MAInu-gestützt) | TBD |
 | Betrieb | Der Projektbetreiber (Owner des Datenverzeichnisses) | TBD |
 
 ## 14 Glossar
 
 | Begriff | Bedeutung |
 |---|---|
-| Proxy-Key | Authentifizierungsschlüssel des Clients gegenüber llmproxy; gespeichert nur als SHA-256-Hash |
-| Bridge-Token | Einmal-Token (256 Bit, nur als Hash gespeichert), mit dem die `llm-proxy-bridge`-CLI ihre ausgehende Verbindung zum Proxy authentifiziert (Task #0015) |
-| llm-proxy-bridge | CLI, die einen lokalen LLM-Provider ueber eine ausgehende WebSocket-Verbindung in den Proxy einbindet (`-u` Proxy-URL, `-t` Token, `-p` lokale Provider-URL) |
-| WS /bridge | Ausgehender WebSocket-Endpunkt des Proxy (`wss://` bei https); Uebergabeprotokoll in `src/llmproxy/bridge/server.py` dokumentiert |
+| Proxy-Key | Authentifizierungsschlüssel des Clients gegenüber RoxyLLM; gespeichert nur als SHA-256-Hash |
+| Bridge-Token | Einmal-Token (256 Bit, nur als Hash gespeichert), mit dem die `roxyllm bridge`-CLI ihre ausgehende Verbindung zum Proxy authentifiziert (Task #0015) |
+| roxyllm bridge | Subkommando des einzigen CLI-Tools `roxyllm` (Task #0026; ehemals `llm-proxy-bridge`): bindet einen lokalen LLM-Provider ueber eine ausgehende WebSocket-Verbindung in den Proxy ein (`-u` Proxy-URL, `-t` Token, `-p` lokale Provider-URL) |
+| WS /bridge | Ausgehender WebSocket-Endpunkt des Proxy (`wss://` bei https); Uebergabeprotokoll in `src/roxyllm/bridge/server.py` dokumentiert |
 | Account (Konto) | Zuordnung eines Proxy-Keys zu einem erlaubten Provider-/Modell-Set |
-| Provider | LLM-Backend (oMLX, ollama, mtplx, vmlx, llama.cpp, lm-studio, vllm, ...), an dem llmproxy registriert ist |
+| Provider | LLM-Backend (oMLX, ollama, mtplx, vmlx, llama.cpp, lm-studio, vllm, ...), an dem RoxyLLM registriert ist |
 | Adapter | Provider-spezifischer Übersetzer im `AdapterRegistry` (erweiterbar) |
 | Provider-Credential | Zugangsdaten des Providers; nur im SecretsStore (`secrets.json`), write-only |
 | openconfig.json | Client-Export im opencode-Config-Format (`$schema: https://opencode.ai/config.json`) |

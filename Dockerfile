@@ -1,4 +1,4 @@
-# llmproxy proxy server image (Task #0014, docker compose deployment).
+# RoxyLLM proxy server image (Task #0014, docker compose deployment).
 # Base image pinned by version (MAInu BeST docker.md); Python 3.13 matches
 # the development/test runtime (PROJECT.md > Tech Stack).
 FROM python:3.13-slim
@@ -15,7 +15,7 @@ COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
 # Application package. Run from source via PYTHONPATH - the package has no
-# build step and reads its version from llmproxy.__version__ (no install needed).
+# build step and reads its version from roxyllm.__version__ (no install needed).
 COPY src ./src
 ENV PYTHONPATH=/app/src \
     LLMPROXY_DATA_DIR=/data
@@ -33,4 +33,4 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
 # Task #0016: --web-port == --port runs the SHARED-PORT mode (one server,
 # full surface; the Web UI is reachable at /webui, /ui and / on the single
 # published port) - the container runs as non-root and cannot bind port 80.
-CMD ["python", "-m", "llmproxy", "serve", "--host", "0.0.0.0", "--port", "8000", "--web-port", "8000"]
+CMD ["python", "-m", "roxyllm", "serve", "--host", "0.0.0.0", "--port", "8000", "--web-port", "8000"]

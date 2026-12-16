@@ -1,4 +1,4 @@
-# Development dependencies of llmproxy - exact pins (MAInu BeST python.md).
+# Development dependencies of RoxyLLM - exact pins (MAInu BeST python.md).
 # Installed by install.sh; used by the CI pipelines (lint, test, security).
 -r requirements.txt
 

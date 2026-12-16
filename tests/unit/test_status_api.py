@@ -30,10 +30,10 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from llmproxy.proxy.activity import ClientActivityTracker
-from llmproxy.proxy.server import create_app
-from llmproxy.storage.models import Account
-from llmproxy.storage.store import ConfigStore, SecretsStore
+from roxyllm.proxy.activity import ClientActivityTracker
+from roxyllm.proxy.server import create_app
+from roxyllm.storage.models import Account
+from roxyllm.storage.store import ConfigStore, SecretsStore
 
 MANAGEMENT_TOKEN = "status-management-token-0123456789"
 PROVIDER_CREDENTIAL = "super-secret-provider-credential"

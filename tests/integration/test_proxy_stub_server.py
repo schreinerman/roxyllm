@@ -23,11 +23,11 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from llmproxy.accounts import AccountService
-from llmproxy.providers import ProviderRegistry
-from llmproxy.proxy.server import create_app
-from llmproxy.storage.models import ModelInfo
-from llmproxy.storage.store import ConfigStore, SecretsStore
+from roxyllm.accounts import AccountService
+from roxyllm.providers import ProviderRegistry
+from roxyllm.proxy.server import create_app
+from roxyllm.storage.models import ModelInfo
+from roxyllm.storage.store import ConfigStore, SecretsStore
 
 PROVIDER_CREDENTIAL = "stub-provider-credential-42"
 
@@ -35,7 +35,7 @@ PROVIDER_CREDENTIAL = "stub-provider-credential-42"
 class StubProviderHandler(BaseHTTPRequestHandler):
     """OpenAI-compatible stub: records what it receives, answers completions."""
 
-    server_version = "llmproxy-stub-provider/1.0"
+    server_version = "roxyllm-stub-provider/1.0"
 
     def do_POST(self) -> None:  # noqa: N802 - http.server naming
         length = int(self.headers.get("Content-Length") or 0)

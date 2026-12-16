@@ -26,10 +26,10 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from llmproxy.bridge.registry import BridgeRegistry
-from llmproxy.proxy.server import create_app
-from llmproxy.proxy.webserver import create_web_app
-from llmproxy.storage.store import ConfigStore, SecretsStore
+from roxyllm.bridge.registry import BridgeRegistry
+from roxyllm.proxy.server import create_app
+from roxyllm.proxy.webserver import create_web_app
+from roxyllm.storage.store import ConfigStore, SecretsStore
 
 MANAGEMENT_TOKEN = "port-split-management-token-0123456789"
 PROVIDER_CREDENTIAL = "super-secret-provider-credential"

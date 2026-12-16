@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Run llmproxy locally. The proxy itself is implemented in Task #0003+;
-# until then this runs the version entry point (python -m llmproxy).
+# Run RoxyLLM locally. The proxy itself is implemented in Task #0003+;
+# until then this runs the version entry point (python -m roxyllm).
 # Cross-platform: macOS, Linux, Windows WSL (MAInu Hard Rule #11).
 set -euo pipefail
 
@@ -17,4 +17,4 @@ if [ -z "$VENV_PY" ]; then
   exit 1
 fi
 
-PYTHONPATH="src${PYTHONPATH:+:$PYTHONPATH}" "$VENV_PY" -m llmproxy "$@"
+PYTHONPATH="src${PYTHONPATH:+:$PYTHONPATH}" "$VENV_PY" -m roxyllm "$@"

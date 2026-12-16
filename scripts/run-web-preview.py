@@ -85,7 +85,7 @@ def project_python() -> str:
 
 # One entry per previewable part/module of this project.
 MODULES = {
-    # llmproxy itself (REQ-007): the preview exposes ONE port, so the
+    # roxyllm itself (REQ-007): the preview exposes ONE port, so the
     # proxy runs in SHARED-PORT mode (Task #0016: --web-port == --port -
     # one server serves the full surface). The Web UI is served at /ui,
     # at the root / (the board opens a preview at its base URL, Task
@@ -95,16 +95,16 @@ MODULES = {
     # preview never touches the operator's real config (STD-001 secure by
     # default); LLMPROXY_MANAGEMENT_TOKEN is inherited from the environment
     # when set - without it the Web UI stays locked (ADR-0002).
-    "llmproxy": {
+    "roxyllm": {
         # Folder relative to the repo root (Task #0022): "project" in the
         # MAInu workspace layout, "." in the standalone repo layout.
         "dir": str(PROJECT_ROOT.relative_to(ROOT)),
         "command": [
-            "{python}", "-m", "llmproxy", "serve",
+            "{python}", "-m", "roxyllm", "serve",
             "--host", "{host}", "--port", "{port}", "--web-port", "{port}",
         ],
         "path": "/ui",
-        "env": {"LLMPROXY_DATA_DIR": str(PROJECT_ROOT / "var" / "llmproxy")},
+        "env": {"LLMPROXY_DATA_DIR": str(PROJECT_ROOT / "var" / "roxyllm")},
     },
 }
 

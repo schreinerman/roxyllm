@@ -1,0 +1,425 @@
+"""FastAPI HTTP surface of roxyllm (REQ-003, REQ-004).
+
+Contract-first (governance P-002): the contract is
+``project/openapi/roxyllm.yaml``; this module implements it and the test
+``tests/unit/test_openapi_contract.py`` keeps both in sync.
+
+Endpoints:
+
+- ``GET /health``               - liveness, no authentication (HARD-002
+  exception: the only unauthenticated endpoint).
+- ``GET /v1/models``            - the account-scoped model list (REQ-004,
+  HARD-004): only providers/models selected inside the account are listed.
+- ``POST /v1/chat/completions`` - forwards the request to the provider
+  with the registered provider credential (REQ-003, HARD-001).
+- ``GET /openconfig.json``       - the openconfig.json client export
+  (REQ-005): opencode config format, account-scoped models with their
+  parameters, the proxy baseURL and the client's OWN proxy key.
+- ``/api/v1/*``                  - the management API for the Web UI
+  (REQ-006, Task #0011): providers, models, accounts and proxy keys,
+  authenticated with the operator's management token (ADR-0002); client
+  proxy keys never grant management access. Implemented in
+  ``roxyllm/proxy/management.py``.
+- ``GET /ui``, ``GET /`` and ``GET /webui``
+                                  - the operator Web UI shell (REQ-006,
+  Task #0012; root route added by Task #0013, REQ-007, so a web preview
+  opened at its base URL shows the UI instead of a 404; the /webui
+  location added by Task #0016 - the dedicated location when proxy and
+  web interface share one port): a static self-contained page; all its
+  data comes from the authenticated ``/api/v1`` API. Implemented in
+  ``roxyllm/proxy/webui.py``.
+- ``WS /bridge``                 - the provider bridge endpoint
+  (Task #0015): a running ``roxyllm bridge`` CLI connects OUTBOUND with
+  a bridge token and brings its LOCAL LLM provider into the proxy; the
+  WebSocket protocol is documented in ``roxyllm/bridge/server.py`` (a
+  WebSocket upgrade is not an HTTP operation, so the route is not part of
+  the OpenAPI contract). Implemented in ``roxyllm/bridge/server.py``.
+
+Port separation (Task #0016): ``roxyllm serve`` runs the PROXY surface
+above on ``--port`` (default 8000) and the WEB INTERFACE (Web UI +
+``/api/v1`` management API + openconfig download pointing at the proxy
+port) on ``--web-port`` (default 80) - two servers in one process over
+one shared service container (``build_services``). The web interface is
+built by ``roxyllm/proxy/webserver.py`` (``create_web_app``); this
+module's ``create_app`` builds the proxy surface (and, by default, the
+FULL surface for shared-port mode and single-process use). When both
+ports are equal, ``serve`` runs one ``create_app`` server and the Web UI
+is reachable at ``/webui`` as well.
+
+Authentication (REQ-003): every endpoint except ``/health`` requires the
+``Authorization: Bearer <proxy key>`` header with a valid proxy key; the
+key maps to the account that scopes the request (HARD-002, HARD-004).
+
+Requests without or with a wrong proxy key are rejected with 401 and the
+``WWW-Authenticate: Bearer`` challenge.
+
+Note: this module deliberately does NOT use ``from __future__ import
+annotations`` - FastAPI resolves the endpoint signatures at definition
+time, and the routes are closures over the app services.
+"""
+
+import json
+from dataclasses import dataclass
+from typing import Annotated, Callable
+
+import httpx
+from fastapi import Depends, FastAPI, HTTPException, Request, Response, Security
+from fastapi.responses import JSONResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from starlette.concurrency import run_in_threadpool
+
+from roxyllm import __version__
+from roxyllm.accounts import AccountService, AuthenticatedSession
+from roxyllm.bridge.registry import BridgeRegistry
+from roxyllm.bridge.server import HELLO_TIMEOUT, build_bridge_router
+from roxyllm.bridge.service import BridgeService
+from roxyllm.bridge.transport import make_bridge_client
+from roxyllm.discovery import ModelDiscovery
+from roxyllm.providers.registry import (
+    AdapterRegistry,
+    ProviderRegistry,
+    default_adapter_registry,
+)
+from roxyllm.proxy.activity import ClientActivityTracker
+from roxyllm.proxy.forwarding import ForwardingError, RequestForwarder
+from roxyllm.proxy.management import ManagementAuth, build_management_router
+from roxyllm.proxy.openconfig import build_openconfig
+from roxyllm.proxy.webui import build_webui_router
+from roxyllm.storage.store import ConfigStore, SecretsStore
+
+# Bearer scheme; auto_error=False so the dependency answers with the
+# 401 + WWW-Authenticate challenge required by the contract (REQ-003).
+_bearer_scheme = HTTPBearer(auto_error=False)
+
+
+@dataclass(frozen=True)
+class ExportRequest:
+    """An authenticated openconfig export request (REQ-005).
+
+    Carries the authenticated session AND the client's own plaintext
+    proxy key - the export hands the key back to the client that owns it
+    (REQ-100 allows the account's own key in the export). The key is used
+    for this response only; it is never logged (HARD-003).
+    """
+
+    session: AuthenticatedSession
+    api_key: str
+
+
+@dataclass(frozen=True)
+class AppServices:
+    """The shared service objects behind the HTTP surfaces (Task #0016).
+
+    ``create_app`` (proxy surface) and ``create_web_app`` (web interface,
+    ``roxyllm/proxy/webserver.py``) build their routes over ONE instance
+    of this container, so a split-port deployment (``serve --port`` +
+    ``--web-port``) shares the stores, the discovery/forwarding services
+    and the LIVE bridge connections between the two servers of the same
+    process - e.g. a bridge token created through the web interface is
+    immediately usable on the proxy port, and bridge provider scans see
+    the live bridge connections.
+    """
+
+    config: ConfigStore
+    secrets: SecretsStore
+    providers: ProviderRegistry
+    accounts: AccountService
+    discovery: ModelDiscovery
+    forwarder: RequestForwarder
+    bridge_registry: BridgeRegistry
+    bridge_service: BridgeService
+    #: Live client activity per proxy key token endpoint (Task #0020).
+    #: Shared between both surfaces of a split-port deployment so the
+    #: status page (web interface) sees the clients of the proxy port.
+    activity: ClientActivityTracker
+
+
+def build_services(
+    *,
+    config: ConfigStore | None = None,
+    secrets: SecretsStore | None = None,
+    adapters: AdapterRegistry | None = None,
+    client_factory: Callable[[], httpx.Client] | None = None,
+    bridge_registry: BridgeRegistry | None = None,
+    activity: ClientActivityTracker | None = None,
+) -> AppServices:
+    """Build the service container shared by the proxy and web surfaces.
+
+    Stores default to the data directory (``LLMPROXY_DATA_DIR``);
+    ``client_factory`` is injectable for tests (stub providers);
+    ``bridge_registry`` is injectable so both surfaces of a split-port
+    deployment share one live-connection registry (Task #0016);
+    ``activity`` is injectable so both surfaces share one client
+    activity tracker (Task #0020 - the web interface's status page shows
+    the clients of the proxy port).
+    """
+    config = config if config is not None else ConfigStore()
+    secrets = secrets if secrets is not None else SecretsStore()
+    adapter_registry = (
+        adapters if adapters is not None else default_adapter_registry()
+    )
+    providers = ProviderRegistry(config, secrets, adapter_registry)
+    accounts = AccountService(config)
+    bridge_registry = bridge_registry if bridge_registry is not None else BridgeRegistry()
+    bridge_service = BridgeService(config)
+    activity = activity if activity is not None else ClientActivityTracker()
+
+    def bridge_client_factory(provider_id: str) -> httpx.Client:
+        """Relay client of a bridge provider (Task #0015).
+
+        The local provider URL is only reachable through the live bridge
+        connection; the transport also re-checks the token on every
+        request, so a revoked token stops serving at once even when the
+        tunnel is still up (the CLI revoke cannot reach this registry).
+        """
+        return make_bridge_client(
+            get_connection=lambda: bridge_registry.get_for_provider(provider_id),
+            is_token_active=lambda token_id: bridge_service.get_token(token_id) is not None,
+        )
+
+    discovery = ModelDiscovery(
+        config, secrets, adapter_registry, bridge_client_factory=bridge_client_factory
+    )
+    forwarder = RequestForwarder(
+        providers,
+        client_factory=client_factory,
+        bridge_client_factory=bridge_client_factory,
+    )
+    return AppServices(
+        config=config,
+        secrets=secrets,
+        providers=providers,
+        accounts=accounts,
+        discovery=discovery,
+        forwarder=forwarder,
+        bridge_registry=bridge_registry,
+        bridge_service=bridge_service,
+        activity=activity,
+    )
+
+
+def create_app(
+    *,
+    config: ConfigStore | None = None,
+    secrets: SecretsStore | None = None,
+    adapters: AdapterRegistry | None = None,
+    client_factory: Callable[[], httpx.Client] | None = None,
+    management_token: str | None = None,
+    bridge_hello_timeout: float = HELLO_TIMEOUT,
+    bridge_registry: BridgeRegistry | None = None,
+    activity: ClientActivityTracker | None = None,
+    management: bool = True,
+    webui: bool = True,
+) -> FastAPI:
+    """Build the roxyllm FastAPI app.
+
+    Stores default to the data directory (``LLMPROXY_DATA_DIR``);
+    ``client_factory`` is injectable for tests (stub providers).
+    ``management_token`` sets the operator token of the management API
+    (REQ-006, ADR-0002); when None it is read from the
+    ``LLMPROXY_MANAGEMENT_TOKEN`` environment variable. Without a token
+    every management request is rejected with 401 (secure by default).
+    ``bridge_hello_timeout`` bounds the hello phase of a bridge
+    connection (Task #0015; short values make the timeout testable).
+
+    Task #0016 (port separation): ``management=False, webui=False``
+    builds the PROXY surface only (client endpoints + bridge); the web
+    interface (Web UI + ``/api/v1``) then runs on its own port via
+    ``roxyllm.proxy.webserver.create_web_app``. ``bridge_registry``
+    injects a shared live-connection registry. The defaults keep the
+    FULL surface on one app - shared-port mode (``--web-port`` ==
+    ``--port``, Web UI additionally at ``/webui``) and single-process
+    use keep working unchanged.
+    """
+    services = build_services(
+        config=config,
+        secrets=secrets,
+        adapters=adapters,
+        client_factory=client_factory,
+        bridge_registry=bridge_registry,
+        activity=activity,
+    )
+    config = services.config
+    secrets = services.secrets
+    providers = services.providers
+    accounts = services.accounts
+    discovery = services.discovery
+    forwarder = services.forwarder
+    bridge_registry = services.bridge_registry
+    bridge_service = services.bridge_service
+    activity = services.activity
+
+    app = FastAPI(
+        title="roxyllm",
+        version=__version__,
+        description=(
+            "Proxy in front of heterogeneous LLM providers. Clients "
+            "authenticate with proxy keys; requests are forwarded with the "
+            "registered provider credentials (the client key is never "
+            "forwarded). The /api/v1 management surface configures the "
+            "proxy for the Web UI and authenticates the operator with a "
+            "dedicated management token (ADR-0002). The provider bridge "
+            "(Task #0015) brings local LLM providers into the proxy over "
+            "outbound WebSocket connections authenticated with bridge "
+            "tokens."
+        ),
+    )
+
+    def _resolve_session(
+        credentials: HTTPAuthorizationCredentials | None,
+        request: Request,
+    ) -> AuthenticatedSession:
+        """Resolve the proxy key to its account or reject with 401 (REQ-003).
+
+        On success the client activity is recorded for the token endpoint
+        (Task #0020): the status page counts the clients connected to
+        every proxy key. Only the key ID and a privacy-safe client
+        fingerprint are stored - never key material (HARD-003).
+        """
+        session = accounts.authenticate(credentials.credentials if credentials else None)
+        if session is None:
+            raise HTTPException(
+                status_code=401,
+                detail="missing or invalid proxy key",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        activity.record(
+            session.key_record.key_id,
+            user_agent=request.headers.get("user-agent", ""),
+            client_host=request.client.host if request.client else "",
+        )
+        return session
+
+    def require_session(
+        credentials: Annotated[
+            HTTPAuthorizationCredentials | None, Security(_bearer_scheme)
+        ],
+        request: Request,
+    ) -> AuthenticatedSession:
+        return _resolve_session(credentials, request)
+
+    def require_export_request(
+        credentials: Annotated[
+            HTTPAuthorizationCredentials | None, Security(_bearer_scheme)
+        ],
+        request: Request,
+    ) -> ExportRequest:
+        """Like ``require_session`` but also carries the client's own key.
+
+        The openconfig export (REQ-005) needs the plaintext key to hand
+        back to the client - REQ-100 explicitly allows the account's own
+        proxy key in the export. Only reachable after successful
+        authentication, so ``credentials`` is guaranteed to be set.
+        """
+        session = _resolve_session(credentials, request)
+        return ExportRequest(session=session, api_key=credentials.credentials)
+
+    @app.get("/health", summary="Liveness probe (no authentication)")
+    def health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @app.get("/v1/models", summary="Account-scoped model list (REQ-004)")
+    def list_models(
+        session: Annotated[AuthenticatedSession, Depends(require_session)],
+    ) -> dict:
+        provider_names = {p.id: p.name for p in config.list_providers()}
+        data = [
+            {
+                "id": model.ref,
+                "object": "model",
+                "created": int(model.created_at.timestamp()),
+                "owned_by": provider_names.get(model.provider_id, ""),
+            }
+            for model in config.list_models()
+            if session.account.allows(model.provider_id, model.ref)
+        ]
+        return {"object": "list", "data": data}
+
+    @app.post("/v1/chat/completions", summary="Forwarded chat completion (REQ-003)")
+    async def chat_completions(
+        request: Request,
+        session: Annotated[AuthenticatedSession, Depends(require_session)],
+    ) -> Response:
+        raw_body = await request.body()
+        try:
+            payload = json.loads(raw_body)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="request body must be valid JSON") from None
+        if not isinstance(payload, dict):
+            raise HTTPException(status_code=400, detail="request body must be a JSON object")
+        # The forwarder blocks on upstream HTTP; keep the event loop free.
+        try:
+            forwarded = await run_in_threadpool(forwarder.forward_chat, session.account, payload)
+        except ForwardingError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+        return Response(
+            content=forwarded.body,
+            status_code=forwarded.status_code,
+            media_type=forwarded.content_type,
+        )
+
+    @app.get("/openconfig.json", summary="openconfig.json client export (REQ-005)")
+    def openconfig_export(
+        request: Request,
+        authorized: Annotated[ExportRequest, Depends(require_export_request)],
+    ) -> JSONResponse:
+        """The client's ready-to-use opencode configuration (REQ-005).
+
+        Account-scoped (HARD-004): only the account's reachable models
+        are exported. The ``apiKey`` is the client's OWN proxy key (the
+        one it presented); provider credentials never appear (HARD-001).
+        """
+        document = build_openconfig(
+            account=authorized.session.account,
+            models=config.list_models(),
+            providers=config.list_providers(),
+            api_key=authorized.api_key,
+            base_url=str(request.base_url).rstrip("/"),
+        )
+        return JSONResponse(
+            content=document,
+            headers={"Content-Disposition": 'attachment; filename="openconfig.json"'},
+        )
+
+    # Management API for the Web UI (REQ-006, Task #0011): operators
+    # authenticate with the management token, never with client proxy keys.
+    # Task #0016: skipped in the proxy-only surface (management=False);
+    # the web interface then serves /api/v1 on its own port.
+    if management:
+        app.include_router(
+            build_management_router(
+                config=config,
+                providers=providers,
+                accounts=accounts,
+                discovery=discovery,
+                secrets=secrets,
+                auth=ManagementAuth(management_token),
+                bridge_service=bridge_service,
+                bridge_registry=bridge_registry,
+                client_factory=client_factory,
+                activity=activity,
+            )
+        )
+
+    # Provider bridge (Task #0015): the WS /bridge endpoint a running
+    # roxyllm bridge CLI connects to with its bridge token.
+    app.include_router(
+        build_bridge_router(
+            bridge_service=bridge_service,
+            bridge_registry=bridge_registry,
+            hello_timeout=bridge_hello_timeout,
+        )
+    )
+    # Test/inspection access to the live bridge state (in memory, no
+    # secret material - the registry holds connections, never tokens).
+    app.state.bridge_registry = bridge_registry
+    app.state.bridge_service = bridge_service
+
+    # Web UI shell (REQ-006, Task #0012): GET /ui serves the static page;
+    # all configuration data flows through the authenticated /api/v1 API.
+    # Task #0016: skipped in the proxy-only surface (webui=False); the
+    # web interface serves /, /ui and /webui on its own port.
+    if webui:
+        app.include_router(build_webui_router())
+
+    return app
