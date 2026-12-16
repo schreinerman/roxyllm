@@ -79,7 +79,9 @@ With the Web UI you can:
 - register/unregister providers (type, base URL, credentials - write-only),
 - scan a provider's models and set model parameters manually,
 - manage accounts, their provider/model selections, and proxy keys,
-- manage bridge tokens (create/revoke),
+- manage bridge tokens in the **Bridges** section - create (token shown
+  exactly once, with a ready-to-copy `roxyllm bridge ...` command), list with
+  live online/offline status, revoke,
 - watch the status page (providers, models, accounts, keys, live bridge
   connections, per-token client activity),
 - download `openconfig.json`.
@@ -182,7 +184,8 @@ builds travel through the bridge; no client key, provider credential or
 bridge token reaches the local provider.
 
 ```bash
-# On the proxy machine - create a bridge token (printed exactly once):
+# On the proxy machine - create a bridge token (printed exactly once;
+# alternatively via the Web UI "Bridges" section, also while running):
 roxyllm proxy bridge add --label laptop
 
 # On the machine running the local provider:

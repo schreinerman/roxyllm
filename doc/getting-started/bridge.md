@@ -32,10 +32,15 @@ roxyllm proxy bridge add --label laptop
 The plaintext token is printed **exactly once** - only its SHA-256 hash is
 stored (like proxy keys). Note the `token_id` from the record.
 
+Alternatively create the token in the **Web UI** (Bridges section, login with
+the management token): the token is shown exactly once there, together with a
+ready-to-copy `roxyllm bridge ...` command; the list shows each token's live
+online/offline status and a Revoke button.
+
 Important: a RUNNING proxy server caches the data directory at construction.
-Create the token BEFORE starting the server, or create it through the
-management API (`POST /api/v1/bridges`, operator token) while the server
-runs - otherwise the server does not see the new token until restart.
+Create the token BEFORE starting the server - or create it through the
+management API / Web UI (`POST /api/v1/bridges`, operator token) while the
+server runs, which the running server sees immediately.
 
 ## 2 Start the Bridge (local provider machine)
 

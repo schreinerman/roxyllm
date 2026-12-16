@@ -173,12 +173,17 @@ opened and nothing has to be installed in the local network.
 Workflow:
 
 ```bash
-# 1. Create a bridge token (on the proxy machine, BEFORE the proxy start,
-#    so the running server sees the entry):
+# 1. Create a bridge token (on the proxy machine). Two ways:
+#    a) CLI - BEFORE the proxy start, so the running server sees the entry:
 cd project
 bash run.sh bridge add --label laptop
-#    -> the plaintext token is printed EXACTLY ONCE; only the SHA-256 hash
-#       is stored (like proxy keys).
+#       -> the plaintext token is printed EXACTLY ONCE; only the SHA-256
+#          hash is stored (like proxy keys).
+#    b) Web UI (Bridges section, login with the management token) - also
+#       WHILE the server runs (it uses the management API): the token is
+#       shown exactly once, together with a ready-to-copy
+#       `roxyllm bridge ...` command; the list shows the live
+#       online/offline status and a Revoke button.
 
 # 2. Start the bridge on the machine running the local provider:
 .venv/bin/roxyllm bridge -u https://proxy.example.com \

@@ -134,6 +134,7 @@
     <a href="#providers">Providers</a>
     <a href="#accounts">Accounts</a>
     <a href="#keys">Proxy keys</a>
+    <a href="#bridges">Bridges</a>
     <a href="#openconfig">openconfig.json</a>
     <a href="#status-page">Status</a>
   </nav>
@@ -222,6 +223,25 @@
     <div id="key-list"></div>
   </section>
 
+  <!-- Bridge tokens (Task #0015 API, Task #0031 Web UI section) -->
+  <section id="bridges" hidden>
+    <h2>Bridges</h2>
+    <p class="hint">Bridge tokens let a local machine (behind NAT/firewall)
+    dial out to the proxy and register its local LLM provider. A token is
+    delivered EXACTLY ONCE at creation - only its hash is stored and it is
+    never shown again. Connect with <code>roxyllm bridge</code> on the local
+    machine, then scan the bridge provider's models like any other provider.</p>
+    <form id="bridge-form" class="row">
+      <div>
+        <label for="b-label">Label (optional)</label>
+        <input id="b-label" placeholder="e.g. laptop-ollama">
+      </div>
+      <button type="submit">Create bridge token</button>
+    </form>
+    <div id="bridge-created" class="keypanel" hidden></div>
+    <div id="bridge-list"></div>
+  </section>
+
   <!-- openconfig.json download (REQ-005) -->
   <section id="openconfig" hidden>
     <h2>openconfig.json download</h2>
@@ -280,6 +300,7 @@ const state = {
   providers: [],
   accounts: [],
   keys: [],
+  bridges: [],           // bridge token records (Task #0031)
   modelsByProvider: {},   // provider_id -> [ModelPublic]
   lastKey: "",            // plaintext key of the most recent creation (session only)
   // Status page (Task #0020):
@@ -329,7 +350,7 @@ async function api(method, path, body) {
 function unlock() {
   $("nav").hidden = false;
   $("locked-note").hidden = true;
-  for (const id of ["providers", "accounts", "keys", "openconfig", "status-page"]) $(id).hidden = false;
+  for (const id of ["providers", "accounts", "keys", "bridges", "openconfig", "status-page"]) $(id).hidden = false;
   $("logout").hidden = false;
   $("login").hidden = true;
   $("token").hidden = true;
@@ -342,7 +363,7 @@ function lock(message) {
   stopStatusPolling();
   $("nav").hidden = true;
   $("locked-note").hidden = false;
-  for (const id of ["providers", "accounts", "keys", "openconfig", "status-page"]) $(id).hidden = true;
+  for (const id of ["providers", "accounts", "keys", "bridges", "openconfig", "status-page"]) $(id).hidden = true;
   $("logout").hidden = true;
   $("login").hidden = false;
   $("token").hidden = false;
@@ -614,17 +635,85 @@ function showCreatedKey(created) {
   });
 }
 
+/* --- Bridge tokens (Task #0031: Web UI management of /api/v1/bridges) ---- */
+
+function renderBridges() {
+  const root = $("bridge-list");
+  if (!state.bridges.length) {
+    root.innerHTML = '<p class="muted">No bridge tokens yet.</p>';
+    return;
+  }
+  let html = "<table><tr><th>Token ID</th><th>Label</th><th>Created</th>" +
+    "<th>Status</th><th></th></tr>";
+  for (const b of state.bridges) {
+    html += "<tr><td class=\"mono\">" + esc(b.token_id) + "</td><td>" +
+      esc(b.label || "-") + "</td><td>" + esc(new Date(b.created_at).toLocaleString()) +
+      "</td><td>" + (b.online
+        ? '<span class="badge ok">online</span>' +
+          (b.provider_url ? ' <span class="muted mono">' + esc(b.provider_url) + "</span>" : "")
+        : '<span class="badge">offline</span>') + "</td>" +
+      '<td><button class="small danger" data-bridge="' + esc(b.token_id) +
+      '">Revoke</button></td></tr>';
+  }
+  root.innerHTML = html + "</table>";
+  root.querySelectorAll("[data-bridge]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      if (!confirm("Revoke this bridge token? A live bridge is disconnected " +
+          "immediately and chat via the bridged provider then answers 503.")) return;
+      try {
+        await api("DELETE", "/api/v1/bridges/" + encodeURIComponent(btn.dataset.bridge));
+        await refreshAll();
+        setStatus("bridge token revoked", "ok");
+      } catch (err) { setStatus(err.message, "err"); }
+    });
+  });
+}
+
+function showCreatedBridge(created) {
+  const panel = $("bridge-created");
+  panel.hidden = false;
+  // Ready-to-copy CLI command (Task #0031 spec): the proxy URL is taken
+  // from the page origin (the UI is served by the proxy itself), the local
+  // provider URL stays a placeholder the operator replaces.
+  const proxyUrl = location.protocol + "//" + location.host;
+  const command = "roxyllm bridge -u " + proxyUrl +
+    " --token-env ROXYLLM_BRIDGE_TOKEN -p <local-provider-url>";
+  panel.innerHTML =
+    "<strong>Bridge token created - delivered EXACTLY ONCE.</strong> " +
+    "Copy it now: only its hash is stored and it is never shown again." +
+    '<div class="row"><input class="mono" readonly value="' + esc(created.bridge_token) + '">' +
+    '<button class="small" id="copy-bridge">Copy</button></div>' +
+    '<div class="muted" style="margin-top:10px">Then run this on the local machine ' +
+    "(next to the local provider, replacing the placeholder):</div>" +
+    '<div class="row"><input class="mono" readonly id="bridge-command" value="' + esc(command) + '">' +
+    '<button class="small" id="copy-bridge-command">Copy</button></div>';
+  panel.querySelector("#copy-bridge").addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(created.bridge_token);
+      setStatus("token copied", "ok");
+    } catch (err) { setStatus("copy failed - select the token manually", "err"); }
+  });
+  panel.querySelector("#copy-bridge-command").addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(command);
+      setStatus("command copied", "ok");
+    } catch (err) { setStatus("copy failed - select the command manually", "err"); }
+  });
+}
+
 /* --- Data loading ------------------------------------------------------- */
 
 async function refreshAll() {
-  const [providers, accounts, keys] = await Promise.all([
+  const [providers, accounts, keys, bridges] = await Promise.all([
     api("GET", "/api/v1/providers"),
     api("GET", "/api/v1/accounts"),
     api("GET", "/api/v1/keys"),
+    api("GET", "/api/v1/bridges"),
   ]);
   state.providers = providers;
   state.accounts = accounts;
   state.keys = keys;
+  state.bridges = bridges;
   // Load stored models of every provider (for the account selection editor).
   state.modelsByProvider = {};
   await Promise.all(providers.map(async (p) => {
@@ -634,6 +723,7 @@ async function refreshAll() {
   renderProviders();
   renderAccounts();
   renderKeys();
+  renderBridges();
   // Key/account selects.
   $("k-account").innerHTML = accounts.map((a) =>
     '<option value="' + esc(a.id) + '">' + esc(a.name) + "</option>").join("");
@@ -981,6 +1071,18 @@ $("key-form").addEventListener("submit", async (e) => {
 });
 
 $("k-filter").addEventListener("change", renderKeys);
+
+$("bridge-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try {
+    const created = await api("POST", "/api/v1/bridges",
+      { label: $("b-label").value.trim() });
+    $("bridge-form").reset();
+    await refreshAll();
+    showCreatedBridge(created);
+    setStatus("bridge token created", "ok");
+  } catch (err) { setStatus("bridge creation failed: " + err.message, "err"); }
+});
 
 $("oc-form").addEventListener("submit", async (e) => {
   e.preventDefault();

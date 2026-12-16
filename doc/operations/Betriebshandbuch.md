@@ -178,12 +178,17 @@ nichts im lokalen Netzwerk installiert werden.
 Ablauf:
 
 ```bash
-# 1. Bridge-Token erzeugen (auf der Proxy-Maschine, VOR dem Proxy-Start,
-#    damit der laufende Server den Eintrag sieht):
+# 1. Bridge-Token erzeugen (auf der Proxy-Maschine). Zwei Wege:
+#    a) CLI - VOR dem Proxy-Start, damit der laufende Server den
+#       Eintrag sieht:
 cd project
 bash run.sh bridge add --label laptop
-#    -> Plaintext-Token wird GENAU EINMAL ausgegeben; gespeichert wird
-#       nur der SHA-256-Hash (wie bei Proxy-Keys).
+#       -> Plaintext-Token wird GENAU EINMAL ausgegeben; gespeichert wird
+#          nur der SHA-256-Hash (wie bei Proxy-Keys).
+#    b) Web-UI (Abschnitt "Bridges", Login mit Management-Token) - auch
+#       WAHREND der Server laeuft (nutzt die Management-API): Token wird
+#       genau einmal angezeigt inkl. fertigem `roxyllm bridge ...`-Befehl;
+#       die Liste zeigt Online/Offline-Status und einen Widerrufen-Knopf.
 
 # 2. Bridge auf der Maschine des lokalen Providers starten:
 .venv/bin/roxyllm bridge -u https://proxy.example.com \

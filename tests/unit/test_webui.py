@@ -122,7 +122,8 @@ def test_ui_locked_without_management_token(tmp_path: Path) -> None:
     client = TestClient(app)
     os.environ.pop("LLMPROXY_MANAGEMENT_TOKEN", None)
     assert client.get("/ui").status_code == 200
-    for path in ("/api/v1/providers", "/api/v1/accounts", "/api/v1/keys"):
+    for path in ("/api/v1/providers", "/api/v1/accounts", "/api/v1/keys",
+                 "/api/v1/bridges"):
         assert client.get(path).status_code == 401, path
 
 
@@ -241,3 +242,67 @@ def test_full_configuration_flow_smoke(environment) -> None:
         ).status_code
         == 401
     )
+
+
+# --- Bridges section (Task #0031) -----------------------------------------------
+
+
+def test_ui_has_bridges_section(environment) -> None:
+    """Task #0031: the served shell carries the Bridges management section.
+
+    The section drives the existing /api/v1/bridges endpoints (Task #0015);
+    the shell itself still carries no data and no secrets.
+    """
+    body = environment.client.get("/ui").text
+    assert 'id="bridges"' in body
+    assert 'href="#bridges"' in body
+    assert "/api/v1/bridges" in body  # create/list/revoke wired into the page
+    assert "bridge-created" in body   # one-time delivery panel
+    # The one-time panel shows the ready-to-copy bridge CLI command.
+    assert "roxyllm bridge -u " in body
+    assert "--token-env" in body
+    assert MANAGEMENT_TOKEN not in body
+
+
+def test_ui_bridges_flow_smoke(environment, caplog) -> None:
+    """Task #0031: the endpoints behind the Bridges section work end to end:
+    create (one-time delivery) -> list (no token material, live status) ->
+    revoke (204, then 404). The plaintext token never appears in any log
+    record (HARD-003) or in the page source (HARD-002)."""
+    client = environment.client
+    headers = _operator()
+
+    # 1. Create a bridge token - plaintext delivered EXACTLY ONCE.
+    response = client.post(
+        "/api/v1/bridges", headers=headers, json={"label": "ui-laptop"}
+    )
+    assert response.status_code == 201, response.text
+    created = response.json()
+    plaintext = created["bridge_token"]
+    assert plaintext
+    assert created["online"] is False
+    # The plaintext is never in the static page source (HARD-002).
+    assert plaintext not in client.get("/ui").text
+
+    # 2. The listing carries no token material - not even the hash - and the
+    #    token shows up with its live (offline) status.
+    listing = client.get("/api/v1/bridges", headers=headers).json()
+    assert plaintext not in json.dumps(listing)
+    entry = next(item for item in listing if item["token_id"] == created["token_id"])
+    assert entry["label"] == "ui-laptop"
+    assert entry["online"] is False and entry["provider_url"] is None
+
+    # 3. Revoke: 204 once, 404 afterwards; the token leaves the listing.
+    assert (
+        client.delete(f"/api/v1/bridges/{created['token_id']}", headers=headers).status_code
+        == 204
+    )
+    assert (
+        client.delete(f"/api/v1/bridges/{created['token_id']}", headers=headers).status_code
+        == 404
+    )
+    listing = client.get("/api/v1/bridges", headers=headers).json()
+    assert all(item["token_id"] != created["token_id"] for item in listing)
+    # Security (HARD-003): the plaintext token never reached any log record
+    # across create, list and revoke.
+    assert plaintext not in caplog.text
