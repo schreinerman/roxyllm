@@ -1,11 +1,136 @@
+<p align="center">
+  <img src="logo/roxyllm-logo.svg" alt="RoxyLLM - one endpoint for every LLM" width="140">
+</p>
+
 # RoxyLLM
 
-Reverse proxy LLM management for your LLM providers: a proxy in front of
-heterogeneous LLM providers (oMLX, ollama, mtplx, vmlx, llama.cpp,
-lm-studio, vllm, ...) that authenticates clients with its own keys, maps
-each key to an account with a selected provider/model set, forwards
-requests with the registered provider credentials, and exports
-ready-to-use `openconfig.json` client configurations.
+**One endpoint. Every LLM. Your keys stay yours.**
+
+RoxyLLM is the control plane in front of your LLM landscape. Point humans,
+AI agents and IDEs at a single OpenAI-compatible endpoint - and RoxyLLM
+authenticates them with its own keys, maps every key to an account with a
+curated provider/model selection, and forwards each request with the
+registered provider credentials. **Provider keys never reach your clients;
+client keys never reach your providers.** Spin up the proxy, open the Web
+UI, add your providers - and every tool in your stack connects through one
+secure, governed door.
+
+## Why RoxyLLM?
+
+- **One endpoint, many providers** - oMLX, ollama, mtplx, vmlx, llama.cpp,
+  LM Studio, vLLM and more register as first-class providers, with automatic
+  model discovery and operator-defined model aliases.
+- **Credential isolation by design** - provider credentials stay on the
+  server; clients only ever see their own proxy key. Keys are stored as
+  SHA-256 hashes and delivered exactly once - never again, never in a list.
+- **Accounts with curated access** - every key maps to an account with an
+  explicit provider/model selection. Secure by default: an empty selection
+  reaches nothing, unknown models answer 403 without an existence oracle.
+- **Ready-to-use client configs** - one authenticated download gives
+  opencode (and friends) a complete `openconfig.json`: the proxy URL, the
+  client's own key, all reachable models with their parameters, bare model
+  names and aliases - routing-exact, zero manual editing.
+- **A Web UI with zero build step** - one self-contained page served by the
+  proxy itself: providers, models, accounts, keys, bridge tokens, live
+  status. No frontend server, no framework, no secrets in the shell.
+- **Bridge local providers** - laptops and home servers behind NAT dial
+  OUT to the proxy over an encrypted WebSocket (`wss://`): no inbound port,
+  no router fiddling, and the bridge can run as a background daemon.
+- **Deploy anywhere** - ONE pure-Python wheel installs on every
+  architecture and OS (Linux, macOS, Windows) with Python 3.11+, plus a
+  hardened Docker Compose stack (non-root, healthcheck, resource limits).
+- **Secure by default, verified continuously** - contract-first OpenAPI
+  surface, 300+ automated tests, and three DevSecOps pipelines running lint,
+  tests, dependency audit, secret scan, SAST, SBOM and IaC scans.
+
+## How it works
+
+```mermaid
+flowchart LR
+    C[Clients - opencode, AI agents, apps] -->|proxy key| P[RoxyLLM proxy]
+    P -->|registered provider credential| R[Providers - oMLX, ollama, vLLM, llama.cpp, ...]
+    L[Local provider behind NAT] -.->|outbound WebSocket bridge| P
+    W[Web UI + management API] --> P
+```
+
+Clients authenticate with a proxy key and never see a provider credential.
+Each key belongs to an account that decides which providers and models are
+reachable. The proxy scans providers for their models, stores everything in
+two local JSON stores (no database to operate), and exports client configs
+that just work.
+
+## Quickstart: proxy in three steps
+
+```bash
+# 1) Install - one command, the `roxyllm` CLI lands on your PATH
+python3 -m venv .venv && source .venv/bin/activate   # Windows: py -m venv .venv, .venv\Scripts\activate
+pip install "git+https://github.com/schreinerman/roxyllm.git"
+
+# 2) Start the proxy (:8000) and the Web UI (:8080) with a fresh management token
+export LLMPROXY_MANAGEMENT_TOKEN="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+roxyllm proxy serve --port 8000 --web-port 8080
+
+# 3) Configure and go
+#    Open http://127.0.0.1:8080, log in with the management token, and walk
+#    the Web UI: add a provider, scan its models, create an account, add a
+#    key, download openconfig.json - or drive everything from the CLI below.
+```
+
+Prefer a file over git? Every pipeline build publishes the wheel
+`dist/roxyllm-0.2.0-py3-none-any.whl` (pure Python, one file for every
+architecture/OS) - `pip install roxyllm-0.2.0-py3-none-any.whl` and you are
+done. Running a server? See [Docker Compose](#deployment-docker-compose).
+
+## Quickstart: bridge a local provider
+
+A local LLM (llama.cpp, LM Studio, vLLM on your laptop) behind NAT joins
+the proxy with two commands - the connection goes OUT, so no port is opened:
+
+```bash
+# On the proxy machine: create a one-time bridge token (printed exactly once)
+roxyllm proxy bridge add --label laptop
+
+# On the machine running the local provider (same install, same CLI):
+export ROXYLLM_BRIDGE_TOKEN='<bridge-token>'
+roxyllm bridge -u https://proxy.example.com --token-env ROXYLLM_BRIDGE_TOKEN -p http://127.0.0.1:8000/
+```
+
+Then treat the bridge like any other provider:
+`roxyllm proxy model scan bridge-<token_id>` and select it in an account.
+The bridge also runs from a config file (`-c bridge.json`) and as a
+background daemon (`-d`) - see the
+[bridge getting-started guide](doc/getting-started/bridge.md).
+
+## Install the proxy
+
+| Route | For | Command |
+|---|---|---|
+| pip from git | the easiest all-round install | `pip install "git+https://github.com/schreinerman/roxyllm.git"` |
+| Prebuilt wheel | offline / one-file installs, every OS+arch | `pip install roxyllm-0.2.0-py3-none-any.whl` |
+| Docker Compose | test/production servers | `cp .env.example .env` then `docker compose up -d --build` |
+| Source | development | `git clone ...` then `bash install.sh` |
+
+All routes install ONE console script, `roxyllm`, with two subcommands:
+
+```bash
+roxyllm proxy --version          # proxy / management CLI
+roxyllm bridge --help            # bridge CLI for local providers
+```
+
+The module entries `python -m roxyllm` (proxy) and `python -m roxyllm.bridge`
+(bridge) keep working unchanged (Dockerfile, run.sh, CI). The environment
+variables keep their `LLMPROXY_` names for deployment compatibility:
+`LLMPROXY_DATA_DIR` (default `~/.llmproxy`), `LLMPROXY_MANAGEMENT_TOKEN`,
+`LLMPROXY_PORT`, `LLMPROXY_WEB_PORT`.
+
+To remove it again: `pip uninstall roxyllm`.
+
+## Install the bridge
+
+The bridge ships in the SAME package and wheel - there is nothing extra to
+install. Any machine with `roxyllm` on its PATH can run `roxyllm bridge ...`
+and connect a local provider to a remote proxy (see the
+[bridge quickstart](#quickstart-bridge-a-local-provider) above).
 
 ## Documentation
 
@@ -15,91 +140,118 @@ ready-to-use `openconfig.json` client configurations.
 - [Getting Started: bridge](doc/getting-started/bridge.md)
 - [User Guide](doc/user/UserGuide.md)
 - [Operations Manual (English)](doc/operations/OperationsManual.md) / [Betriebshandbuch (Deutsch)](doc/operations/Betriebshandbuch.md)
+- API contract: [`openapi/roxyllm.yaml`](openapi/roxyllm.yaml) (OpenAPI 3.1, contract-first)
 
-## Prerequisites
+## Reference
 
-- Python 3.11 or newer (`python3`)
-- git
-- For the local security check (pre-push hook): Docker
+### Ports
 
-## Installation
+`serve` runs the two surfaces on **different ports**:
 
-```bash
-bash install.sh
-```
+| Surface | Flags (env) | Default | Endpoints |
+|---|---|---|---|
+| Proxy (clients) | `--host` / `--port` (`LLMPROXY_PORT`) | `127.0.0.1:8000` | `/v1/models`, `/v1/chat/completions`, `/openconfig.json`, `/health`, `WS /bridge` |
+| Web interface (operators) | `--web-host` / `--web-port` (`LLMPROXY_WEB_PORT`) | `127.0.0.1:80` | Web UI at `/` and `/ui` (`/webui` forwards to `/`), management API `/api/v1/*`, `/health`, `/openconfig.json` (baseURL points at the proxy port) |
 
-Creates `.venv/`, installs all pinned dependencies from
-`requirements.txt` / `requirements-dev.txt` (the only supported installation
-path - MAInu Hard Rule #5) and activates the git pre-push security hook
-(governance STD-006).
-
-## Install as a Python package
-
-The project is a standard `pyproject.toml` package (`roxyllm`; the Python
-import package is `roxyllm` too - renamed from `llmproxy` in Task #0026).
-Two ways to get it:
-
-**Source download**
+Both servers run in ONE process over one shared service container (stores,
+caches, live bridge connections). When both ports are equal
+(`--web-port` == `--port`), a single server runs the full surface
+(**shared-port mode** - used by the web preview and the Docker image, which
+expose one port): the Web UI is then served at its dedicated `/webui`
+location while `/` and `/ui` forward there (307). Binding port 80 needs
+root/admin rights - use `--web-port <free>` otherwise.
 
 ```bash
-git clone https://github.com/schreinerman/roxyllm.git
-cd llm-proxy
-# or download an archive: GitLab page > Code > Download source code (tar.gz/zip)
+bash run.sh serve --port 8000 --web-port 8080   # proxy :8000, Web UI :8080
+bash run.sh serve --port 8000 --web-port 8000   # shared-port mode (Web UI at /webui)
+LLMPROXY_PORT=8000 LLMPROXY_WEB_PORT=8080 bash run.sh serve   # ports from the environment
 ```
 
-**Install the package**
+### Managing accounts and proxy keys
 
 ```bash
-python3 -m venv .venv && source .venv/bin/activate   # macOS/Linux
-pip install .                                        # from the downloaded source
-# or directly from the repository:
-pip install "git+https://github.com/schreinerman/roxyllm.git"
+roxyllm proxy provider add --type vllm --name Local --base-url http://127.0.0.1:8001 \
+  --credential-env MY_PROVIDER_KEY        # provider credentials: env/stdin only, never argv
+roxyllm proxy model scan <provider_id>    # discover + store the provider's models
+roxyllm proxy account add --name team-a --provider-id <provider_id> [--model-ref <pid>/<mid> ...]
+roxyllm proxy key add <account_id> --label client-a   # prints the generated key ONCE (hash-only storage)
 ```
 
-This installs the `roxyllm` distribution with ONE console script,
-`roxyllm` (Task #0026 - the former `llm-proxy` and `llm-proxy-bridge`
-commands are now its subcommands):
+### Bridging a local LLM provider
+
+Local providers behind NAT/firewall (laptop, home server) connect OUTBOUND to
+the proxy with a one-time bridge token - no inbound port, and the channel is
+encrypted (`wss://`) whenever the proxy URL is https:
 
 ```bash
-roxyllm proxy --version          # proxy / management CLI
-roxyllm proxy serve --port 8000  # start the proxy
-roxyllm bridge --help            # bridge CLI for local providers (Task #0015)
+roxyllm proxy bridge add --label laptop                 # prints the token ONCE (hash-only storage)
+# on the machine running the local provider:
+roxyllm bridge -u https://proxy.example.com -t <bridge-token> -p http://127.0.0.1:8000/
+#   prefer --token-env VAR over -t (argv is world-readable); the token is never logged
+roxyllm proxy bridge list                               # token records + live status (no token material)
+roxyllm proxy bridge revoke <token_id>                  # revocation; a live bridge is answered 503
 ```
 
-The module entries `python -m roxyllm` (proxy / management) and
-`python -m roxyllm.bridge` (bridge) keep working unchanged. The environment
-variables keep their `LLMPROXY_` names for deployment compatibility
-(`LLMPROXY_DATA_DIR`, `LLMPROXY_MANAGEMENT_TOKEN`, `LLMPROXY_PORT`).
+All bridge parameters can also live in a config JSON file (`-w bridge.json`
+writes it, `-c bridge.json` runs from it), and `-d` daemonizes the bridge
+(background, log via `--daemon-log`) - see the
+[bridge getting-started guide](doc/getting-started/bridge.md).
 
-**Install from a prebuilt wheel (.whl)**
+The bridged provider is a first-class provider (`bridge-<token_id>`, type
+`bridge`): scan its models with `model scan <provider_id>`, select it in
+accounts, and serve it like any other provider. Nothing but the requests the
+proxy constructs travels through the bridge - no client proxy key, no
+provider credential, no bridge token reaches the local provider (unless the
+operator gives the bridge its own local-provider key via
+`--provider-key`/`--provider-key-env`, which stays on the bridge machine).
+The `WS /bridge` protocol is documented in `src/roxyllm/bridge/server.py`
+(a WebSocket upgrade is not an HTTP operation, so it is not part of the
+OpenAPI contract).
 
-Every pipeline build (GitHub Actions, GitLab CI, Azure Pipelines) produces
-the wheel `dist/roxyllm-<version>-py3-none-any.whl` as a build artefact
-(`python-wheel` in GitHub Actions / Azure Pipelines, job artefact in
-GitLab CI). The wheel is **pure Python** (`py3-none-any`): ONE file
-installs on **every architecture and OS** (Linux x86_64/aarch64, macOS,
-Windows) that runs Python >= 3.11 - there is nothing architecture-specific
-in the package.
+### Proxy endpoints (contract: `openapi/roxyllm.yaml`)
 
-Download the artefact (or build it yourself with `bash build.sh`), then
-install it into a virtual environment:
+- `GET /health` - liveness, no authentication.
+- `GET /v1/models` - `Authorization: Bearer <proxy key>`; the account's reachable models.
+- `POST /v1/chat/completions` - `Authorization: Bearer <proxy key>`; body `model` is
+  `<provider_id>/<model_id>`, a bare model id that is unique inside the account's
+  selection, or an operator-defined alias; forwarded to the provider with the
+  registered provider credential. The client key is never forwarded; models
+  outside the account's selection are rejected.
+- `GET /openconfig.json` - `Authorization: Bearer <proxy key>`; downloads a
+  ready-to-use opencode config (opencode config format, `$schema:
+  https://opencode.ai/config.json`): the proxy baseURL, the client's own proxy
+  key, and all models of the account with their parameters (modalities,
+  attachment, context/output limits) plus a default `model` entry.
+
+The Web interface (web port) additionally serves the operator surface: the
+Web UI routes (`GET /` and `GET /ui` serve the self-contained page; in
+shared-port mode `GET /webui` serves it and `/` + `/ui` forward there -
+no credentials needed) and the management API `/api/v1/*`
+(`Authorization: Bearer <management token>`; without a configured token every
+management request answers 401) for providers, models, accounts, proxy keys
+and bridge tokens. The contract describes the union of both surfaces.
+
+### Deployment (Docker Compose)
+
+The proxy ships as a docker compose stack for test/production servers:
 
 ```bash
-# macOS / Linux
-python3 -m venv .venv && source .venv/bin/activate
-pip install roxyllm-0.2.0-py3-none-any.whl
-
-# Windows (PowerShell / cmd)
-py -m venv .venv && .venv\Scripts\activate
-pip install roxyllm-0.2.0-py3-none-any.whl
-
-# verify
-roxyllm proxy --version
+cp .env.example .env      # set LLMPROXY_MANAGEMENT_TOKEN (required; without it
+                          # every management request answers 401)
+docker compose up -d --build
 ```
 
-To remove it again: `pip uninstall roxyllm`.
+- `Dockerfile` - python:3.13-slim, non-root user `llmproxy`, `/health`
+  healthcheck, data dir `/data`.
+- `docker-compose.yml` - named volume `llmproxy-data` for the persistent
+  storage, port from `LLMPROXY_PORT` (default 8000), web interface port
+  from `LLMPROXY_WEB_PORT` (default 8000 = shared-port mode; set a
+  different value in `.env` for split-port mode), management token only
+  from `.env` (never in the compose file), resource limits +
+  `no-new-privileges`.
+- `dockerize.sh` - generic multi-arch build & publish (MAInu BeST).
 
-## Build
+### Build
 
 ```bash
 bash build.sh
@@ -107,144 +259,53 @@ bash build.sh
 
 Byte-compiles all sources under `src/`, then builds the wheel
 `dist/roxyllm-<version>-py3-none-any.whl` (pure Python - one wheel for
-all architectures, Task #0027).
+all architectures).
 
-## Run
-
-```bash
-bash run.sh                      # prints the version
-bash run.sh --version
-bash run.sh serve --port 8000    # proxy surface on 127.0.0.1:8000, Web UI on :80 (defaults)
-```
-
-### Ports (Task #0016)
-
-`serve` runs the two surfaces on **different ports**:
-
-| Surface | Flags | Default | Endpoints |
-|---|---|---|---|
-| Proxy (clients) | `--host` / `--port` | `127.0.0.1:8000` | `/v1/models`, `/v1/chat/completions`, `/openconfig.json`, `/health`, `WS /bridge` |
-| Web interface (operators) | `--web-host` / `--web-port` | `127.0.0.1:80` | Web UI at `/`, `/ui`, `/webui`, management API `/api/v1/*`, `/health`, `/openconfig.json` (baseURL points at the proxy port) |
-
-Both servers run in ONE process over one shared service container (stores,
-caches, live bridge connections). When both ports are equal
-(`--web-port` == `--port`), a single server runs the full surface and the
-Web UI is additionally reachable at `/webui` (shared-port mode - used by
-the web preview and the Docker image, which expose one port). Binding port
-80 needs root/admin rights - use `--web-port <free>` otherwise.
-
-```bash
-bash run.sh serve --port 8000 --web-port 8080   # proxy :8000, Web UI :8080
-bash run.sh serve --port 8000 --web-port 8000   # shared-port mode (one server)
-```
-
-### Managing accounts and proxy keys
-
-```bash
-bash run.sh provider add --type vllm --name Local --base-url http://127.0.0.1:8001 \
-  --credential-env MY_PROVIDER_KEY        # provider credentials: env/stdin only, never argv
-bash run.sh model scan <provider_id>      # discover + store the provider's models
-bash run.sh account add --name team-a --provider-id <provider_id> [--model-ref <pid>/<mid> ...]
-bash run.sh key add <account_id> --label client-a   # prints the generated key ONCE (hash-only storage)
-```
-
-### Bridging a local LLM provider (Task #0015, ADR-0003)
-
-Local providers behind NAT/firewall (laptop, home server) connect OUTBOUND to
-the proxy with a one-time bridge token - no inbound port, and the channel is
-encrypted (`wss://`) whenever the proxy URL is https:
-
-```bash
-bash run.sh bridge add --label laptop                 # prints the token ONCE (hash-only storage)
-# on the machine running the local provider:
-.venv/bin/roxyllm bridge -u https://proxy.example.com -t <bridge-token> -p http://127.0.0.1:8000/
-#   prefer --token-env VAR over -t (argv is world-readable); the token is never logged
-bash run.sh bridge list                               # token records + live status (no token material)
-bash run.sh bridge revoke <token_id>                  # revocation; a live bridge is answered 503
-```
-
-The bridged provider is a first-class provider (`bridge-<token_id>`, type
-`bridge`): scan its models with `model scan <provider_id>`, select it in
-accounts, and serve it like any other provider. Nothing but the requests the
-proxy constructs travels through the bridge - no client proxy key, no provider
-credential, no bridge token reaches the local provider. The `WS /bridge`
-protocol is documented in `src/roxyllm/bridge/server.py` (a WebSocket upgrade
-is not an HTTP operation, so it is not part of the OpenAPI contract).
-
-### Proxy endpoints (contract: `openapi/roxyllm.yaml`)
-
-- `GET /health` — liveness, no authentication.
-- `GET /v1/models` — `Authorization: Bearer <proxy key>`; the account's reachable models.
-- `POST /v1/chat/completions` — `Authorization: Bearer <proxy key>`; body `model` is
-  `<provider_id>/<model_id>` or a bare model id that is unique inside the account's
-  selection (Task #0019, ADR-0004); forwarded to the provider with the registered provider
-  credential. The client key is never forwarded; models outside the account's
-  selection are rejected.
-- `GET /openconfig.json` — `Authorization: Bearer <proxy key>`; downloads a ready-to-use
-  opencode config (opencode config format, `$schema: https://opencode.ai/config.json`):
-  the proxy baseURL, the client's own proxy key, and all models of the account with their
-  parameters (modalities, attachment, context/output limits) plus a default `model` entry.
-
-The Web interface (web port, Task #0016) additionally serves the operator surface:
-the Web UI shell (`GET /`, `GET /ui`, `GET /webui` — self-contained page, no
-credentials needed) and the management API `/api/v1/*` (`Authorization: Bearer
-<management token>`, ADR-0002) for providers, models, accounts, proxy keys and
-bridge tokens. The contract describes the union of both surfaces.
-
-## Deployment (Docker Compose)
-
-The proxy ships as a docker compose stack for test/production servers:
-
-```bash
-cp .env.example .env      # set LLMPROXY_MANAGEMENT_TOKEN (required, ADR-0002)
-docker compose up -d --build
-```
-
-- `Dockerfile` — python:3.13-slim, non-root user `llmproxy`, `/health`
-  healthcheck, data dir `/data`.
-- `docker-compose.yml` — named volume `llmproxy-data` for the persistent
-  storage, port from `LLMPROXY_PORT` (default 8000), management token only
-  from `.env` (never in the compose file), resource limits +
-  `no-new-privileges`.
-- `dockerize.sh` — generic multi-arch build & publish (MAInu BeST).
-
-## Test
+### Test
 
 ```bash
 source .venv/bin/activate
 python -m pytest
 ```
 
-## Lint
+### Lint
 
 ```bash
 source .venv/bin/activate
 python -m ruff check .
 ```
 
-## Project layout
+### Project layout
 
 ```
 src/roxyllm/           application package
-  storage/             persistent storage + data models (REQ-001..REQ-005 foundation)
+  storage/             persistent storage + data models
   providers/           provider registry, adapter contract, seven built-in adapters
   discovery/           model discovery + manual parameter capture
   accounts/            account + proxy key management (hash-only key storage)
   bridge/              provider bridge: token service, WS /bridge endpoint,
-                       relay transport, roxyllm bridge CLI (Task #0015)
+                       relay transport, roxyllm bridge CLI
   proxy/               FastAPI HTTP surfaces: proxy (auth, accounts, forwarding)
                        + web interface (Web UI, management API) on separate
-                       ports (Task #0016)
-openapi/               OpenAPI 3.1 contract of the HTTP surface (contract-first, P-002)
+                       ports
+openapi/               OpenAPI 3.1 contract of the HTTP surface (contract-first)
 tests/                 pytest test suite
 scripts/               project helper scripts (security check, web preview)
-.github/workflows/     GitHub Actions CI/CD (DevSecOps, governance STD-003/005)
+.github/workflows/     GitHub Actions CI/CD (DevSecOps)
 .gitlab-ci.yml         GitLab CI/CD
 azure-pipelines.yml    Azure DevOps pipeline
 ```
 
-## Pipelines
+### Pipelines
 
 All three pipelines run lint, unit tests, build, dependency audit, secret
 scan (gitleaks), SAST (semgrep), SBOM generation (CycloneDX) + dependency
-scan (grype) and IaC scan (trivy) as DevSecOps pipelines (STD-005).
+scan (grype) and IaC scan (trivy) as DevSecOps pipelines, and publish the
+wheel `dist/roxyllm-<version>-py3-none-any.whl` as a build artefact.
+
+## License
+
+RoxyLLM is released under the **Apache License, Version 2.0** - see
+[LICENSE](LICENSE).
+
+Copyright 2026 schreinerman - Manuel Schreiner - info@io-expert.com

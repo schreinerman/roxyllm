@@ -58,10 +58,65 @@ roxyllm bridge -u https://proxy.example.com \
 | `-p, --provider-url` | The LOCAL provider URL the bridge serves |
 | `--name` | Display name of the bridged provider (default: the token label) |
 | `--provider-insecure` | Do not verify the TLS certificate of the LOCAL provider only (self-signed certs; the proxy connection stays verified) |
+| `--provider-key-env VAR` | Read an API key for the LOCAL provider from environment variable VAR (RECOMMENDED - `--provider-key KEY` puts the key in argv). The bridge then sends `Authorization: Bearer <key>` to the local provider - use this when the local provider requires authentication (Task #0033) |
 | `--timeout` | Per-request timeout in seconds (default 120) |
+| `-c, --config PATH` | Bridge config JSON file with all parameters (see below); command-line options override its values (Task #0034) |
+| `-w, --write-config PATH` | Write the effective config (all parameters) to the JSON file PATH and exit (Task #0034) |
+| `-d, --daemon` | Daemonize: run the bridge in the background (Task #0034) |
+| `--daemon-log PATH` | Log file of the daemonized bridge (default `./roxyllm-bridge.log`, Task #0034) |
 
 The CLI reconnects automatically (backoff 1 s to 30 s). On a revoked token
 it gives up immediately (no endless retry). The token is never logged.
+
+The provider key (if given) stays on the bridge machine: it is never sent
+to the proxy, never stored there, and never logged.
+
+## 2a Config File and Daemon Mode (Task #0034)
+
+Instead of passing all flags every time, write a bridge config JSON file
+once and run the bridge from it - optionally as a background daemon:
+
+```bash
+# 1. Write the config from all parameters (the file gets mode 0600):
+roxyllm bridge -w bridge.json \
+  -u https://proxy.example.com \
+  --token-env ROXYLLM_BRIDGE_TOKEN \
+  -p http://127.0.0.1:8000/ --name laptop
+
+# 2. Run the bridge from the config file:
+roxyllm bridge -c bridge.json
+
+# 3. Or daemonize it (runs in the background; logs to ./roxyllm-bridge.log):
+roxyllm bridge -c bridge.json -d --daemon-log /var/log/roxyllm-bridge.log
+# -> "bridge daemon started (pid 12345); log: /var/log/roxyllm-bridge.log"
+#    Stop it with: kill 12345
+```
+
+Config file format (all keys optional except the three required ones;
+command-line options override the file's values):
+
+```json
+{
+  "proxy_url": "https://proxy.example.com",
+  "token_env": "ROXYLLM_BRIDGE_TOKEN",
+  "provider_url": "http://127.0.0.1:8000/",
+  "name": "laptop",
+  "provider_insecure": false,
+  "provider_key_env": "ROXYLLM_LOCAL_PROVIDER_KEY",
+  "timeout": 120
+}
+```
+
+- `token` / `provider_key` (plaintext values) are accepted as an
+  alternative to `token_env` / `provider_key_env` - each pair is mutually
+  exclusive. Unknown keys and wrong types are rejected with a clear error.
+- `-w` writes environment-based credentials as env var NAMES (the values
+  are NOT read, so the file can be written from any shell); a plaintext
+  `-t`/`--provider-key` value IS written to the file (mode 0600) with a
+  warning on stderr - prefer `--token-env` / `--provider-key-env`.
+- `-d` daemonizes (POSIX: double fork, own session, stdio to the log
+  file; Windows: detached re-exec). The bridge keeps the automatic
+  reconnect loop, so it survives proxy restarts and network outages.
 
 ## 3 Use the Bridged Provider (proxy machine)
 

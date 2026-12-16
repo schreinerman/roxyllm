@@ -5,7 +5,8 @@ Proves:
 - ``project/scripts/run-web-preview.py`` registers the ``roxyllm``
   module: it runs ``python -m roxyllm serve`` with the project data dir
   (``LLMPROXY_DATA_DIR`` under ``project/var/``, git-ignored) and waits
-  for the Web UI at ``/ui``;
+  for the Web UI at ``/webui`` (Task #0035; the root ``/`` - which the
+  board opens - forwards there);
 - starting the preview in the server context (``PREVIEW_PORT`` set)
   brings the proxy up: the health endpoint answers and the Web UI loads;
 - stopping the script terminates the proxy process: the marker is
@@ -76,11 +77,13 @@ def test_roxyllm_module_registered():
     ]
     assert "{host}" in command and "{port}" in command
     # Task #0016: the preview exposes ONE port, so the proxy runs in
-    # shared-port mode (--web-port == --port; Web UI at /webui, /ui and /).
+    # shared-port mode (--web-port == --port). Task #0035: the Web UI is
+    # served at /webui; / and /ui forward there.
     assert "--web-port" in command
     assert command[command.index("--web-port") + 1] == "{port}"
-    # Readiness probe targets the Web UI (the root path is not routed).
-    assert entry["path"] == "/ui"
+    # Readiness probe targets the served Web UI location (Task #0035;
+    # the root / forwards to /webui - the board opens the base URL).
+    assert entry["path"] == "/webui"
     # Isolated project data dir, git-ignored (var/ under the project root).
     data_dir = Path(entry["env"]["LLMPROXY_DATA_DIR"])
     assert data_dir == PROJECT_ROOT / "var" / "roxyllm"
@@ -100,7 +103,7 @@ def test_preview_starts_and_stops_proxy(tmp_path):
         stderr=subprocess.DEVNULL,
     )
     try:
-        # The script writes the marker once the server answers on /ui.
+        # The script writes the marker once the server answers on /webui.
         deadline = time.time() + 60
         while time.time() < deadline and not marker.exists():
             time.sleep(0.2)
@@ -112,8 +115,13 @@ def test_preview_starts_and_stops_proxy(tmp_path):
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=5) as resp:
             assert resp.status == 200
             assert json.loads(resp.read()) == {"status": "ok"}
-        # Web UI loads.
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/ui", timeout=5) as resp:
+        # Web UI loads at its served location /webui (Task #0035) ...
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/webui", timeout=5) as resp:
+            assert resp.status == 200
+            assert b"<!doctype html" in resp.read().lower()
+        # ... and at the base URL the board opens: / forwards to /webui
+        # (urllib follows the 307, so the preview works unprefixed too).
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=5) as resp:
             assert resp.status == 200
             assert b"<!doctype html" in resp.read().lower()
     finally:

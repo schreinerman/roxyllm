@@ -82,6 +82,28 @@ def test_model_limits_must_be_positive() -> None:
         ModelInfo(provider_id="p1", model_id="m1", output_limit=-5)
 
 
+def test_model_defaults_to_no_aliases() -> None:
+    # Task #0032: aliases are optional and default to an empty list.
+    model = ModelInfo(provider_id="p1", model_id="m1")
+    assert model.aliases == []
+
+
+def test_model_aliases_are_stripped() -> None:
+    model = ModelInfo(provider_id="p1", model_id="m1", aliases=[" fast ", "slow"])
+    assert model.aliases == ["fast", "slow"]
+
+
+def test_model_alias_must_not_be_empty() -> None:
+    with pytest.raises(ValidationError):
+        ModelInfo(provider_id="p1", model_id="m1", aliases=["   "])
+
+
+def test_model_alias_must_not_contain_slash() -> None:
+    # A "/" would look like a full <provider_id>/<model_id> reference.
+    with pytest.raises(ValidationError):
+        ModelInfo(provider_id="p1", model_id="m1", aliases=["p1/m1"])
+
+
 def test_proxy_key_hash_must_be_sha256_hex() -> None:
     with pytest.raises(ValidationError):
         ProxyKeyRecord(key_hash="too-short", account_id="a1")

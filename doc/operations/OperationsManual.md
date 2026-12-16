@@ -50,14 +50,16 @@ Building blocks (real module names):
 | Provider registry (`src/roxyllm/providers/`) | Register/unregister providers; extensible adapters (oMLX, ollama, mtplx, vmlx, llama.cpp, lm-studio, vllm) |
 | Model discovery (`src/roxyllm/discovery/`) | Scan models per provider; auto-detect or set parameters manually |
 | Proxy server (`src/roxyllm/proxy/`) | HTTP surface (FastAPI): auth, account scoping, forwarding, openconfig export |
-| Web interface (`src/roxyllm/proxy/webserver.py`) | Separate port for operators: Web UI (`/`, `/ui`, `/webui`), management API `/api/v1/*`, `/health`, openconfig download (baseURL points at the proxy port) |
+| Web interface (`src/roxyllm/proxy/webserver.py`) | Separate port for operators: Web UI served at `/` and `/ui` (`/webui` forwards to `/` - Task #0035), management API `/api/v1/*`, `/health`, openconfig download (baseURL points at the proxy port) |
 
 HTTP endpoints (contract: `project/openapi/roxyllm.yaml`). The **proxy**
 (client endpoints, `WS /bridge`) listens on `--port` (default `8000`), the
 **web interface** (operator endpoints) on `--web-port` (default `80`) - both
-servers in one process. With equal ports, ONE server runs the full surface
-and the Web UI is additionally reachable under `/webui` (shared-port mode,
-e.g. Docker image and web preview):
+servers in one process. Both ports can be assigned in an environment file
+(`LLMPROXY_PORT` / `LLMPROXY_WEB_PORT`; CLI flags override - Task #0035).
+With equal ports, ONE server runs the full surface (shared-port mode,
+e.g. Docker image and web preview): the Web UI is then served under the
+dedicated `/webui` location while `/` and `/ui` forward there (307):
 
 | Endpoint | Port | Auth | Purpose |
 |---|---|---|---|
@@ -65,7 +67,8 @@ e.g. Docker image and web preview):
 | `GET /v1/models` | proxy | proxy key | Account-scoped model list |
 | `POST /v1/chat/completions` | proxy | proxy key | Forward a chat completion to the provider |
 | `GET /openconfig.json` | both | proxy key | Client export in opencode format (web copy: baseURL = proxy port) |
-| `GET /`, `GET /ui`, `GET /webui` | web | none | Web UI shell (static page, no data) |
+| `GET /`, `GET /ui` | web | none | Web UI shell (static page, no data); shared-port mode: forward to `/webui` |
+| `GET /webui` | both | none | Shared-port mode: Web UI shell; web interface: forward to `/` |
 | `/api/v1/*` | web | management token | Configuration (providers, models, accounts, keys, bridges) |
 
 ## 3 System Requirements
@@ -77,7 +80,7 @@ e.g. Docker image and web preview):
 | Package management | pip within venv; installation only via `install.sh` (Hard Rule #5) |
 | Runtime environment | Virtual Python environment `.venv` (created by `install.sh`) |
 | Network | Access to the registered LLM providers (HTTP/HTTPS) |
-| Port | Proxy default `8000` (`--port`), web interface default `80` (`--web-port`); default bind is `127.0.0.1` (loopback) only. Port 80 cannot be bound without root rights - then choose `--web-port <free>`. Equal ports = shared-port mode (one server, Web UI additionally under `/webui`) |
+| Port | Proxy default `8000` (`--port`, env `LLMPROXY_PORT`), web interface default `80` (`--web-port`, env `LLMPROXY_WEB_PORT`); default bind is `127.0.0.1` (loopback) only. Port 80 cannot be bound without root rights - then choose `--web-port <free>`. Equal ports = shared-port mode (one server, Web UI served at `/webui`, `/` and `/ui` forward there) |
 | Hardware | Minimal - RoxyLLM performs no inference; no GPU required |
 | Persistent storage | Data directory for `config.json` + `secrets.json` (default `~/.llmproxy`) |
 
@@ -111,10 +114,14 @@ bash build.sh
 Deployment: a Docker Compose stack is included (`Dockerfile` +
 `docker-compose.yml`): container runs as the non-root user `llmproxy`, data
 directory `/data` (named volume), port via `LLMPROXY_PORT` (default `8000`),
-management token only via `.env`. The container runs in shared-port mode
-(`--web-port` == `--port`): the Web UI is reachable under the single
-published port at `/webui`, `/ui` and `/`. A service definition (e.g. a
-systemd unit) is not part of the repo (TBD - the operator adds it).
+web interface port via `LLMPROXY_WEB_PORT` (default `8000`), management
+token only via `.env`. The container runs in shared-port mode
+(`--web-port` == `--port` by default): the Web UI is served under the
+single published port at `/webui` while `/` and `/ui` forward there
+(Task #0035); set `LLMPROXY_WEB_PORT` to a different value in `.env` for
+split-port mode and publish that port in `docker-compose.yml`. A service
+definition (e.g. a systemd unit) is not part of the repo (TBD - the
+operator adds it).
 The three DevSecOps pipelines (`.github/workflows/ci.yml`,
 `.gitlab-ci.yml`, `azure-pipelines.yml`) build, test and scan the project;
 an automated deployment is included (TBD).
@@ -126,9 +133,9 @@ an automated deployment is included (TBD).
 | `LLMPROXY_DATA_DIR` | Persistent storage directory (`config.json` + `secrets.json`) | `~/.llmproxy` |
 | `.env` (template `.env.example`) | Local configuration, e.g. `LLMPROXY_DATA_DIR` - never commit | does not exist (create it) |
 | `serve --host` | Bind address of the proxy server | `127.0.0.1` (loopback only, secure by default) |
-| `serve --port` | Bind port of the proxy server (client endpoints) | `8000` |
+| `serve --port` | Bind port of the proxy server (client endpoints); environment: `LLMPROXY_PORT` (flag overrides) | `8000` |
 | `serve --web-host` | Bind address of the web interface | `127.0.0.1` (loopback only, secure by default) |
-| `serve --web-port` | Bind port of the web interface; equal to `--port` = shared-port mode (one server, Web UI additionally under `/webui`) | `80` |
+| `serve --web-port` | Bind port of the web interface; environment: `LLMPROXY_WEB_PORT` (flag overrides); equal to `--port` = shared-port mode (one server, Web UI served at `/webui`, `/` and `/ui` forward there) | `80` |
 
 Provider, account and key configuration does **not** happen through operator
 files but through the CLI (registration writes into the data directory).
@@ -146,10 +153,12 @@ cd project
 bash run.sh serve            # proxy on 127.0.0.1:8000, Web UI on 127.0.0.1:80
 # Port 80 cannot be bound without root rights - then choose a different web port:
 bash run.sh serve --port 8000 --web-port 8080
-# Shared-port mode (one server, Web UI additionally under /webui):
+# Shared-port mode (one server, Web UI served at /webui, / and /ui forward there):
 bash run.sh serve --port 8000 --web-port 8000
 # or with a different bind:
 bash run.sh serve --host 0.0.0.0 --port 8000 --web-host 0.0.0.0 --web-port 8080
+# Ports from the environment file (Task #0035; CLI flags override):
+LLMPROXY_PORT=8000 LLMPROXY_WEB_PORT=8080 bash run.sh serve
 ```
 
 After installation the entry point `roxyllm` (via `pip install -e .`) is also
@@ -192,6 +201,10 @@ bash run.sh bridge add --label laptop
 #    users on most systems). The token is never logged.
 #    The CLI reconnects automatically (backoff 1 s to 30 s) and gives up
 #    immediately on a revoked token (no endless retry).
+#    Task #0034: all parameters can also live in a config JSON file
+#    (-w bridge.json ... writes it, -c bridge.json runs from it) and the
+#    bridge can be daemonized with -d (background; log via --daemon-log,
+#    default ./roxyllm-bridge.log).
 
 # 3. Scan the models through the bridge and use them like any other provider
 #    (account selection, proxy key, openconfig.json):
@@ -202,8 +215,12 @@ The onboarded provider is a full provider (`bridge-<token_id>`, type
 `bridge`); a new connection attempt refreshes the record underneath (scanned
 models are preserved). Only the requests the proxy itself builds travel
 through the bridge (model list, chat completions) - no client proxy key, no
-provider credential and no bridge token reaches the local provider
-(HARD-001/HARD-003).
+credential stored on the proxy and no bridge token reaches the local
+provider (HARD-001/HARD-003). If the LOCAL provider requires an API key,
+pass it to the bridge with `--provider-key-env VAR` (or `--provider-key
+KEY`): the bridge sends it as `Authorization: Bearer` to the local
+provider only - it never travels through the bridge tunnel, is never stored
+by the proxy and never logged (Task #0033).
 
 Revocation: `bash run.sh bridge revoke <token_id>` (CLI) or
 `DELETE /api/v1/bridges/<token_id>` (management API - disconnects a live

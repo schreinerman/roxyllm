@@ -32,6 +32,7 @@
 | HTTP | HyperText Transfer Protocol | provider base URLs |
 | HTTPS | HyperText Transfer Protocol Secure |  |
 | IaC | Infrastructure as Code | trivy config scans |
+| IDE | Integrated Development Environment | README intro: IDE clients connect through the proxy |
 | IP | Internet Protocol | host address for providers (Docker docs) |
 | JS | JavaScript | Web UI vanilla JS (Task #0012) |
 | JSON | JavaScript Object Notation |  |

@@ -33,6 +33,12 @@ LLMPROXY_MANAGEMENT_TOKEN=<generate, e.g.:
 
 # Host port the proxy is published on (default 8000):
 LLMPROXY_PORT=8000
+
+# Web interface port inside the container (Task #0035, default 8000 =
+# shared-port mode: the Web UI is served at /webui and / + /ui forward
+# there). Set a DIFFERENT value for split-port mode (Web UI on its own
+# port) and publish it in docker-compose.yml (ports section).
+LLMPROXY_WEB_PORT=
 ```
 
 ## 3 Build and Start
@@ -49,7 +55,9 @@ What the stack does:
   `llmproxy`, with a `/health` healthcheck and resource limits
   (512 MB / 1 CPU, `no-new-privileges`).
 - Runs in **shared-port mode** (one server on the single published port):
-  the Web UI is reachable at `/webui`, `/ui` and `/`.
+  the Web UI is served at `/webui` and `/` + `/ui` forward there
+  (Task #0035). Set `LLMPROXY_WEB_PORT` to a different value in `.env`
+  for split-port mode and publish that port in `docker-compose.yml`.
 - Persistent data lives in the named volume `llmproxy-data` (mounted at
   `/data` = `LLMPROXY_DATA_DIR`): `config.json` + `secrets.json` survive
   container rebuilds and `docker compose down`.
@@ -61,8 +69,8 @@ What the stack does:
 curl http://localhost:8000/health          # {"status":"ok"}
 ```
 
-Open `http://localhost:8000/webui` (or `/ui`, `/`) in a browser and log in
-with your `LLMPROXY_MANAGEMENT_TOKEN`.
+Open `http://localhost:8000/webui` in a browser (`/` and `/ui` forward
+there) and log in with your `LLMPROXY_MANAGEMENT_TOKEN`.
 
 ## 5 Register a Provider
 

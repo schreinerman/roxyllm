@@ -73,11 +73,45 @@ management, multi-connection tokens).
   checks `is_token_active` per request) - it cannot reach the in-memory
   registry of a running server.
 
+## Config file and daemon mode (Task #0034)
+
+- Bridge config JSON (`-c/--config PATH`): keys `proxy_url`,
+  `token`/`token_env`, `provider_url`, `name`, `provider_insecure`,
+  `provider_key`/`provider_key_env`, `timeout`. Unknown keys, wrong types
+  and the two mutually exclusive credential pairs are rejected; CLI
+  options override the file's values (`resolve_settings` is the single
+  merge point).
+- `-w/--write-config PATH` writes the effective config and exits:
+  env-based credentials as NAMES (`resolve_env=False` - the values are
+  NOT read, so the file can be written from any shell), value-based ones
+  as plaintext with mode 0600 + a stderr warning that never echoes the
+  value (HARD-003). `-w` wins over `-d` (writes, exits, no fork).
+- `-d/--daemon`: POSIX double fork (`_posix_detach` - the parent
+  reports the daemon PID via a pipe + `select` timeout and `os._exit`s;
+  the daemon child has its own session, stdio to `--daemon-log`
+  (default `./roxyllm-bridge.log`, mode 0600), umask 0o077). Windows has
+  no `os.fork`: `_windows_detach` re-execs `python -m roxyllm.bridge`
+  with `DETACHED_PROCESS` + the hidden `--daemon-child` flag. The daemon
+  keeps the reconnect loop, so proxy restarts/outages are survived.
+- The token never reaches the daemon log: log lines carry exception type
+  names only (verified by the live smoke in `tasks/logs/0034/`).
+
 ## Credential-class separation (enforced by tests)
 
 - A bridge token authenticates the WS hello ONLY: rejected (401) on
   `/v1/*` and `/api/v1/*` (`test_bridge_server.py`).
 - Nothing travels through the tunnel except the requests the proxy itself
-  constructs: no client proxy key, no provider credential, no bridge token
-  reaches the local provider (HARD-001, verified end-to-end in the
-  integration test and the smoke evidence `tasks/logs/0015/`).
+  constructs: no client proxy key, no bridge token reaches the local
+  provider (HARD-001, verified end-to-end in the integration test and the
+  smoke evidence `tasks/logs/0015/`).
+- LOCAL provider key (Task #0033): the bridge CLI may receive the LOCAL
+  provider's own API key (`--provider-key KEY` / `--provider-key-env VAR`,
+  mutually exclusive, optional; `resolve_provider_key` rejects empty
+  values). `BridgeClient._handle_request` then adds
+  `Authorization: Bearer <key>` to EVERY relayed request - the only
+  credential the bridge ever adds. The key NEVER crosses the WS tunnel, is
+  never stored by the proxy (no ConfigStore/SecretsStore record), never
+  logged (error frames carry exception types only; `test_bridge_cli.py`
+  proves all of this). A bridge provider record still has no stored
+  credential: the e2e test's "no Authorization header" assertion stays
+  valid for bridges started without the flag.

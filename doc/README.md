@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="../logo/roxyllm-logo.svg" alt="RoxyLLM" width="100">
+</p>
+
 # RoxyLLM Documentation (English)
 
 | Document | Audience | Content |

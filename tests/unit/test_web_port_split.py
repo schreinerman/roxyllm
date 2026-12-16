@@ -4,16 +4,18 @@ Proves:
 
 - ``create_app(management=False, webui=False)`` builds the PROXY surface
   only: client endpoints + health, NO Web UI routes, NO management API;
-- ``create_web_app`` builds the WEB INTERFACE only: the Web UI at /,
-  /ui and /webui, the management API, health and the openconfig download
+- ``create_web_app`` builds the WEB INTERFACE only: the Web UI at /
+  and /ui (``/webui`` forwards to / - Task #0035), the management API,
+  health and the openconfig download
   - and NO client endpoints (``/v1/*``);
 - the web interface's openconfig export points its ``baseURL`` at the
   PROXY port (clients must never be pointed at the web port);
 - both surfaces share ONE service container when built over the same
   stores / bridge registry (the split-port deployment runs them in one
   process: a bridge token created in the Web UI is immediately usable);
-- shared-port mode: the full app serves the Web UI at ``/webui`` as well
-  (the dedicated location when proxy and web interface share one port).
+- shared-port mode: the full app serves the Web UI at ``/webui`` while
+  ``/`` and ``/ui`` forward there (Task #0035 - the dedicated location
+  when proxy and web interface share one port).
 """
 
 from __future__ import annotations
@@ -110,14 +112,21 @@ def test_proxy_only_surface_excludes_web_routes(environment) -> None:
 
 
 def test_web_interface_serves_ui_management_and_health(environment) -> None:
-    """Task #0016: the web interface serves the operator surface."""
+    """Task #0016 + Task #0035: the web interface serves the operator
+    surface - the UI at / and /ui, /webui forwards back to /."""
     client = environment.web_client
-    # Web UI shell at all three locations, same page, no credentials.
-    for path in ("/", "/ui", "/webui"):
+    # Web UI shell at / and /ui (same page), no credentials.
+    for path in ("/", "/ui"):
         response = client.get(path)
         assert response.status_code == 200, path
         assert response.headers["content-type"].startswith("text/html")
-        assert response.text == client.get("/ui").text
+        assert response.text == client.get("/").text
+    # Task #0035: /webui forwards to the root on the web interface.
+    nofollow = TestClient(environment.web_app, follow_redirects=False)
+    forwarded = nofollow.get("/webui")
+    assert forwarded.status_code == 307
+    assert forwarded.headers["location"] == "/"
+    assert client.get("/webui").status_code == 200  # followed -> the UI
     assert client.get("/health").status_code == 200
     # Management API on the same origin (the UI needs no CORS).
     assert client.get("/api/v1/providers").status_code == 401
@@ -234,19 +243,27 @@ def test_surfaces_share_one_service_container(environment) -> None:
 
 
 def test_shared_port_mode_serves_webui_at_webui(tmp_path: Path) -> None:
-    """Task #0016: --web-port == --port -> ONE server, full surface, the
-    Web UI additionally at /webui (the preview and the Docker image run
-    this mode)."""
+    """Task #0016 + Task #0035: --web-port == --port -> ONE server, full
+    surface. The Web UI is served at the dedicated /webui location; the
+    root / and /ui forward there (the root namespace belongs to the proxy
+    surface). The preview and the Docker image run this mode."""
     app = create_app(
         config=ConfigStore(directory=tmp_path),
         secrets=SecretsStore(directory=tmp_path),
         management_token=MANAGEMENT_TOKEN,
     )
     client = TestClient(app)
+    nofollow = TestClient(app, follow_redirects=False)
+    # The dedicated location serves the page.
     assert client.get("/webui").status_code == 200
-    assert client.get("/webui").text == client.get("/ui").text
-    assert client.get("/webui").text == client.get("/").text
-    # The full surface stays intact next to it.
+    # Task #0035: / and /ui forward to /webui (relative Location - the
+    # forward survives a path-prefixing preview proxy, Task #0013).
+    for path in ("/", "/ui"):
+        response = nofollow.get(path)
+        assert response.status_code == 307, path
+        assert response.headers["location"] == "webui", path
+        assert client.get(path).text == client.get("/webui").text
+    # The full surface stays intact on the single port.
     assert client.get("/health").status_code == 200
     assert client.get("/v1/models").status_code == 401
     assert client.get("/api/v1/providers").status_code == 401

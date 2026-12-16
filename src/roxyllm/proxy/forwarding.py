@@ -12,9 +12,10 @@ Security design (HARD-001, HARD-003, REQ-100):
   registered provider credential (``Authorization: Bearer``) and the
   content type. The client's proxy key cannot leak upstream.
 - The model reference ``<provider_id>/<model_id>`` is rewritten to the
-  provider's own model id before forwarding. A bare model id (no slash)
-  is accepted too and resolves to the UNIQUE model with that id inside
-  the account's selection (Task #0019, ADR-0004) - HARD-004 still
+  provider's own model id before forwarding. A bare name (no slash) is
+  accepted too and resolves to the UNIQUE model with that model id - or
+  with one of its operator-defined aliases (Task #0032) - inside the
+  account's selection (Task #0019, ADR-0004) - HARD-004 still
   applies: only reachable models resolve. Ambiguous names answer 400
   with the full references; unknown names answer 403 like any
   unreachable model (no existence oracle).
@@ -189,8 +190,10 @@ class RequestForwarder:
 
         ``model`` is the global reference ``<provider_id>/<model_id>`` or -
         for client convenience (Task #0019, ADR-0004; OpenCode sends the
-        bare model id of its config) - the bare model id, which resolves
-        to the unique matching model inside the account's selection.
+        bare model id of its config) - a bare name, which resolves to the
+        unique matching model inside the account's selection. A bare name
+        matches the model id OR one of the model's operator-defined
+        aliases (Task #0032).
         """
         model_ref = body.get("model")
         if not isinstance(model_ref, str) or not model_ref.strip():
@@ -201,7 +204,7 @@ class RequestForwarder:
         ref = model_ref.strip()
         provider_id, separator, model_id = ref.partition("/")
         if not separator:
-            return self._resolve_bare_model_id(account, ref)
+            return self._resolve_bare_name(account, ref)
         if not provider_id or not model_id:
             raise InvalidModelReference(
                 'request body field "model" must have the format '
@@ -209,22 +212,24 @@ class RequestForwarder:
             )
         return provider_id, model_id
 
-    def _resolve_bare_model_id(self, account: Account, model_id: str) -> tuple[str, str]:
-        """Resolve a bare model id to its unique reachable provider.
+    def _resolve_bare_name(self, account: Account, name: str) -> tuple[str, str]:
+        """Resolve a bare name to its unique reachable model.
 
         Task #0019 / ADR-0004: clients (e.g. OpenCode with the openconfig
-        export) send the bare model id. The id resolves only inside the
-        account's selection (HARD-004 stays in force): exactly one match
-        forwards; no match answers like any unreachable model (403, no
-        existence oracle, STD-001); several matches (the same model id on
-        several reachable providers) answer 400 listing the account's own
-        full references - the client can already see them via
-        ``GET /v1/models``, so nothing leaks (HARD-003/STD-001).
+        export) send the bare model id. Task #0032: a bare name may also
+        be an operator-defined ALIAS of a model. The name resolves only
+        inside the account's selection (HARD-004 stays in force): exactly
+        one matching model forwards; no match answers like any unreachable
+        model (403, no existence oracle, STD-001); several matches (the
+        same name on several reachable models) answer 400 listing the
+        account's own full references - the client can already see them
+        via ``GET /v1/models``, so nothing leaks (HARD-003/STD-001).
         """
         matches = [
             model
             for model in self._providers.config.list_models()
-            if model.model_id == model_id and account.allows(model.provider_id, model.ref)
+            if (model.model_id == name or name in model.aliases)
+            and account.allows(model.provider_id, model.ref)
         ]
         if len(matches) == 1:
             return matches[0].provider_id, matches[0].model_id
@@ -232,6 +237,6 @@ class RequestForwarder:
             raise ModelNotReachable("model is not reachable for this account")
         refs = ", ".join(sorted(model.ref for model in matches))
         raise InvalidModelReference(
-            f'model "{model_id}" matches several reachable models; '
+            f'model "{name}" matches several reachable models; '
             f"use the full reference instead: {refs}"
         )

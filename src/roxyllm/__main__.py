@@ -11,6 +11,12 @@ shared-port mode when both ports are equal). The bridge CLI
 ``roxyllm`` tool (Task #0026) - it runs NEXT TO the local LLM provider,
 not on the proxy.
 
+``serve`` reads its bind ports from the environment (Task #0035):
+``LLMPROXY_PORT`` (proxy surface, default 8000) and ``LLMPROXY_WEB_PORT``
+(web interface, default 80) - CLI flags override - so an environment
+file can assign different ports for webui and proxy. Equal ports run
+shared-port mode (ONE server, Web UI at /webui).
+
 Credentials are never taken from the command line (process listings and
 shell history would leak them - HARD-003): use ``--credential-stdin`` or
 ``--credential-env VAR`` instead. Generated proxy keys and bridge tokens
@@ -118,6 +124,7 @@ def _cmd_model_params(args: argparse.Namespace) -> int:
         attachment=args.attachment,
         context_limit=args.context_limit,
         output_limit=args.output_limit,
+        aliases=args.alias or None,
     )
     inputs = ",".join(modality.value for modality in model.input_modalities)
     outputs = ",".join(modality.value for modality in model.output_modalities)
@@ -126,6 +133,8 @@ def _cmd_model_params(args: argparse.Namespace) -> int:
         f"attachment={model.attachment} context_limit={model.context_limit} "
         f"output_limit={model.output_limit}"
     )
+    # Aliases (Task #0032): bare request names that resolve to this model.
+    print(f"aliases=[{','.join(model.aliases)}]" if model.aliases else "aliases=[]")
     return 0
 
 
@@ -302,6 +311,51 @@ def _listen_socket(host: str, port: int):
     raise OSError(f"cannot bind {host}:{port}: {last_error}")
 
 
+def _env_port(name: str) -> int | None:
+    """Read a bind port from the environment (Task #0035).
+
+    Empty or unset -> None (the caller falls back to its default). An
+    invalid value is a hard error naming the variable - the raw value is
+    echoed (a port number is not secret material, HARD-003).
+    """
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return None
+    try:
+        value = int(raw)
+    except ValueError:
+        raise ValueError(f"{name} must be a port number, got '{raw}'") from None
+    if not 0 < value < 65536:
+        raise ValueError(f"{name} must be between 1 and 65535, got {value}")
+    return value
+
+
+def _resolve_serve_ports(
+    args: argparse.Namespace,
+) -> tuple[str, int, str, int]:
+    """Resolve the serve bind addresses (Task #0035).
+
+    Precedence: CLI flag > environment variable > built-in default.
+    The ports can therefore be assigned in an environment file
+    (``LLMPROXY_PORT`` / ``LLMPROXY_WEB_PORT`` - docker ``--env-file``,
+    compose ``environment:`` or a shell export) so webui and proxy run
+    on different ports without touching the command line:
+
+    - ``LLMPROXY_PORT``     proxy surface port    (default 8000)
+    - ``LLMPROXY_WEB_PORT`` web interface port    (default 80)
+
+    Equal ports -> shared-port mode (ONE server, Web UI at /webui);
+    different ports -> split-port mode (two servers, one process).
+    """
+    port = args.port if args.port is not None else (_env_port("LLMPROXY_PORT") or 8000)
+    web_port = (
+        args.web_port
+        if args.web_port is not None
+        else (_env_port("LLMPROXY_WEB_PORT") or 80)
+    )
+    return args.host, int(port), args.web_host, int(web_port)
+
+
 def _cmd_serve(args: argparse.Namespace) -> int:
     """Run the proxy + web interface servers (Task #0004, Task #0016).
 
@@ -311,9 +365,12 @@ def _cmd_serve(args: argparse.Namespace) -> int:
     ``--web-host``/``--web-port`` (default 127.0.0.1:80) - two servers in
     ONE process over one shared service container (stores, caches and
     live bridge connections are shared). When both ports are equal, a
-    single server runs the full surface and the Web UI is additionally
-    reachable at /webui (shared-port mode - used by the web preview and
-    the Docker image, which expose one port).
+    single server runs the full surface and the Web UI is served at
+    /webui while / and /ui forward there (shared-port mode - used by the
+    web preview and the Docker image, which expose one port).
+
+    Task #0035: both ports can be assigned in an environment file
+    (``LLMPROXY_PORT`` / ``LLMPROXY_WEB_PORT``); CLI flags override.
     """
     import threading
 
@@ -325,24 +382,26 @@ def _cmd_serve(args: argparse.Namespace) -> int:
     from roxyllm.proxy.webserver import create_web_app
     from roxyllm.storage.store import ConfigStore, SecretsStore
 
-    if args.web_port == args.port:
+    host, port, web_host, web_port = _resolve_serve_ports(args)
+
+    if web_port == port:
         # Shared-port mode (Task #0016): ONE server, full surface.
         print(
-            f"roxyllm: proxy + web interface on http://{args.host}:{args.port} "
-            "(shared port; Web UI at /webui, /ui and /)",
+            f"roxyllm: proxy + web interface on http://{host}:{port} "
+            "(shared port; Web UI at /webui - / and /ui forward there)",
             file=sys.stderr,
         )
         app = create_app()
         # Secure by default: bind loopback only unless the operator opts in.
-        uvicorn.run(app, host=args.host, port=args.port)
+        uvicorn.run(app, host=host, port=port)
         return 0
 
     # Split-port mode (Task #0016): bind both ports before anything
     # starts, so a failed bind never leaves a half-running server.
     proxy_socket = None
     try:
-        proxy_socket = _listen_socket(args.host, args.port)
-        web_socket = _listen_socket(args.web_host, args.web_port)
+        proxy_socket = _listen_socket(host, port)
+        web_socket = _listen_socket(web_host, web_port)
     except OSError as exc:
         if proxy_socket is not None:
             proxy_socket.close()
@@ -372,11 +431,11 @@ def _cmd_serve(args: argparse.Namespace) -> int:
         secrets=secrets,
         bridge_registry=bridge_registry,
         activity=activity,
-        proxy_port=args.port,
+        proxy_port=port,
     )
     print(
-        f"roxyllm: proxy surface on http://{args.host}:{args.port}, "
-        f"web interface on http://{args.web_host}:{args.web_port} (Task #0016)",
+        f"roxyllm: proxy surface on http://{host}:{port}, "
+        f"web interface on http://{web_host}:{web_port} (Task #0016)",
         file=sys.stderr,
     )
 
@@ -460,6 +519,15 @@ def build_parser() -> argparse.ArgumentParser:
     )
     model_params.add_argument("--context-limit", type=int, default=None, help="max context tokens")
     model_params.add_argument("--output-limit", type=int, default=None, help="max output tokens")
+    model_params.add_argument(
+        "--alias",
+        action="append",
+        default=[],
+        help=(
+            "operator-defined alias name (repeatable; replaces the alias "
+            "list; a bare request model name may resolve to an alias)"
+        ),
+    )
     model_params.set_defaults(func=_cmd_model_params)
 
     account = subcommands.add_parser("account", help="manage accounts and their selections")
@@ -567,7 +635,15 @@ def build_parser() -> argparse.ArgumentParser:
         "serve", help="run the proxy and web interface servers (Task #0016)"
     )
     serve.add_argument("--host", default="127.0.0.1", help="bind address (default: loopback only)")
-    serve.add_argument("--port", type=int, default=8000, help="proxy bind port (default: 8000)")
+    serve.add_argument(
+        "--port",
+        type=int,
+        default=None,
+        help=(
+            "proxy bind port (default: 8000, environment: LLMPROXY_PORT; "
+            "the flag overrides the environment)"
+        ),
+    )
     serve.add_argument(
         "--web-host",
         default="127.0.0.1",
@@ -576,10 +652,12 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument(
         "--web-port",
         type=int,
-        default=80,
+        default=None,
         help=(
-            "web interface bind port (default: 80); equal to --port runs ONE "
-            "server with the Web UI additionally at /webui (shared-port mode)"
+            "web interface bind port (default: 80, environment: "
+            "LLMPROXY_WEB_PORT; the flag overrides the environment); equal "
+            "to --port runs ONE server with the Web UI at /webui "
+            "(shared-port mode - / and /ui forward to /webui)"
         ),
     )
     serve.set_defaults(func=_cmd_serve)

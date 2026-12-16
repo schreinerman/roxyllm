@@ -142,6 +142,13 @@ class ModelParametersUpdate(BaseModel):
     attachment: bool | None = None
     context_limit: int | None = None
     output_limit: int | None = None
+    aliases: list[str] | None = Field(
+        default=None,
+        description=(
+            "Operator-defined alias names (Task #0032); a bare request "
+            "model name resolves to the model by model id OR alias."
+        ),
+    )
 
 
 class AccountCreate(BaseModel):
@@ -196,6 +203,10 @@ class ModelPublic(BaseModel):
     context_limit: int | None
     output_limit: int | None
     auto_detected: bool
+    aliases: list[str] = Field(
+        default_factory=list,
+        description="Operator-defined alias names (Task #0032).",
+    )
 
 
 class ScanResultPublic(BaseModel):
@@ -346,6 +357,7 @@ def build_management_router(
             context_limit=model.context_limit,
             output_limit=model.output_limit,
             auto_detected=model.auto_detected,
+            aliases=list(model.aliases),
         )
 
     def _scan_result_public(result: ModelScanResult) -> ScanResultPublic:
@@ -493,6 +505,7 @@ def build_management_router(
                 attachment=payload.attachment,
                 context_limit=payload.context_limit,
                 output_limit=payload.output_limit,
+                aliases=payload.aliases,
             )
         except ModelNotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc

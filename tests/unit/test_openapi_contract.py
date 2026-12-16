@@ -56,12 +56,13 @@ MANAGEMENT_OPERATION_IDS = frozenset(
 #: Endpoints that legitimately need NO credentials (contract test below).
 #: ``/health`` is the liveness probe; ``/ui``, the root ``/`` (Task
 #: #0013, REQ-007 - the board opens a preview at its base URL) and
-#: ``/webui`` (Task #0016 - the Web UI location when proxy and web
-#: interface share one port) are the static Web UI SHELL - it carries
+#: ``/webui`` (Task #0016/#0035 - the Web UI location when proxy and
+#: web interface share one port) are the Web UI routes - the static
+#: SHELL and the Task #0035 forwards between the locations. They carry
 #: no configuration data, every read and write goes through the
-#: operator-authenticated ``/api/v1`` API, so serving the page needs no
-#: authentication (HARD-002 protects DATA endpoints; all ``/api/v1``
-#: operations stay bearer-protected).
+#: operator-authenticated ``/api/v1`` API, so they need no authentication
+#: (HARD-002 protects DATA endpoints; all ``/api/v1`` operations stay
+#: bearer-protected).
 UNAUTHENTICATED_PATHS = frozenset({"/health", "/ui", "/", "/webui"})
 
 

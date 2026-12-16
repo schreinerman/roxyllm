@@ -8,9 +8,10 @@ info:
     own proxy keys (Bearer), resolves the account bound to the key, and
     forwards requests to the registered provider using the registered
     provider credential - the client key is never forwarded (HARD-001).
-    Only /health and the Web UI shell (REQ-006, Task #0012 - served at /ui
-    and at the root /, the page itself carries no data) are reachable
-    without a proxy key (HARD-002).
+    Only /health and the Web UI routes (REQ-006, Task #0012 - the shell
+    at /webui, /ui and / plus the Task #0035 forwards between them; the
+    page itself carries no data) are reachable without a proxy key
+    (HARD-002).
     The /api/v1 management surface (Task #0011, REQ-006) configures the
     proxy for the Web UI: providers, models, accounts, proxy keys and
     bridge tokens. It authenticates the OPERATOR with a dedicated
@@ -32,24 +33,32 @@ info:
     Task #0016 (port separation): ``roxyllm proxy serve`` runs the two
     surfaces on DIFFERENT ports - the PROXY surface (client endpoints)
     on ``--port`` (default 8000) and the WEB INTERFACE (Web UI +
-    /api/v1 management API) on ``--web-port`` (default 80). When both
+    /api/v1 management API) on ``--web-port`` (default 80). Both ports
+    can be assigned in an environment file (LLMPROXY_PORT /
+    LLMPROXY_WEB_PORT; CLI flags override - Task #0035). When both
     ports are equal, ONE server serves the full surface (shared-port
-    mode) and the Web UI is additionally reachable at ``/webui``. This
-    contract describes the union of both surfaces: /health and
-    /openconfig.json are served by BOTH ports - the web interface's
-    openconfig export points its ``baseURL`` at the proxy port, so
-    clients are never pointed at the web port.
+    mode): the Web UI lives at its dedicated /webui location and / and
+    /ui FORWARD there (Task #0035 - the root namespace belongs to the
+    proxy surface). On the web interface of a split-port deployment
+    /webui forwards back to /. This contract describes the union of
+    both surfaces: /health and /openconfig.json are served by BOTH
+    ports - the web interface's openconfig export points its
+    ``baseURL`` at the proxy port, so clients are never pointed at the
+    web port.
 servers:
   - url: http://127.0.0.1:8000
     description: >
       Proxy surface - client endpoints /v1/models, /v1/chat/completions,
       /openconfig.json, /health (and WS /bridge, not an HTTP operation).
-      roxyllm proxy serve --host/--port (defaults 127.0.0.1:8000).
+      roxyllm proxy serve --host/--port (defaults 127.0.0.1:8000,
+      environment LLMPROXY_PORT). In shared-port mode (Task #0035) the
+      Web UI additionally lives at /webui on this port.
   - url: http://127.0.0.1:80
     description: >
-      Web interface - operator endpoints: Web UI at /, /ui and /webui,
-      the /api/v1 management API, /health and /openconfig.json.
-      roxyllm proxy serve --web-host/--web-port (defaults 127.0.0.1:80).
+      Web interface - operator endpoints: Web UI at / and /ui (/webui
+      forwards to / - Task #0035), the /api/v1 management API, /health
+      and /openconfig.json. roxyllm proxy serve --web-host/--web-port
+      (defaults 127.0.0.1:80, environment LLMPROXY_WEB_PORT).
 paths:
   /health:
     get:
@@ -70,16 +79,31 @@ paths:
   /:
     get:
       operationId: getWebUiRoot
-      summary: Operator Web UI shell at the root (REQ-006/REQ-007)
+      summary: "Root: Web UI forward (shared-port) / Web UI shell (web interface)"
       description: >
-        Serves the SAME self-contained Web UI page as /ui (Task #0013,
-        REQ-007). The task board / MAInu Server open a preview at its base
-        URL (the root), so the shell must answer there as well - otherwise
-        the preview shows a 404 instead of the UI. Same security class as
-        /ui: static shell without data, no credentials needed (HARD-002).
+        Task #0035 (port routing): in SHARED-PORT mode (--web-port ==
+        --port, the full create_app surface) the root does NOT serve the
+        Web UI - the root namespace belongs to the proxy surface. GET /
+        answers 307 and forwards to /webui with a RELATIVE Location
+        ("webui"), so the forward survives a path-prefixing proxy such
+        as the MAInu Server preview prefix (the task board opens a
+        preview at its base URL - REQ-007, Task #0013). On the WEB
+        INTERFACE of a split-port deployment this path serves the
+        self-contained Web UI shell (200). No credentials in either
+        case: a redirect carries no data and the shell is static
+        (HARD-002). Fixed forward targets only - no open redirect.
       responses:
+        "307":
+          description: >
+            Shared-port mode: forward to the Web UI at /webui.
+          headers:
+            Location:
+              description: Forward target (relative "webui").
+              schema:
+                type: string
         "200":
-          description: The Web UI page.
+          description: >
+            Web interface (split-port mode): the Web UI page.
           content:
             text/html:
               schema:
@@ -87,19 +111,32 @@ paths:
   /ui:
     get:
       operationId: getWebUi
-      summary: Operator Web UI shell (REQ-006)
+      summary: "Legacy Web UI location: forward (shared-port) / shell (web interface)"
       description: >
-        Serves the single self-contained Web UI page (HTML + vanilla JS,
-        no framework, no external assets) that the operator uses to
-        configure the proxy. The page itself carries NO configuration
-        data: every read and write goes through the operator-authenticated
-        /api/v1 management endpoints with the management token the
-        operator enters in the UI login form (ADR-0002, HARD-002). Like
-        /health this endpoint therefore needs no credentials - it is one
-        of the unauthenticated routes, and it exposes no data.
+        The original Web UI location (Task #0012). Task #0035: in
+        SHARED-PORT mode /ui forwards (307, relative Location "webui")
+        to the dedicated /webui location; on the WEB INTERFACE of a
+        split-port deployment it keeps serving the single self-contained
+        Web UI page (HTML + vanilla JS, no framework, no external
+        assets) that the operator uses to configure the proxy. The page
+        itself carries NO configuration data: every read and write goes
+        through the operator-authenticated /api/v1 management endpoints
+        with the management token the operator enters in the UI login
+        form (ADR-0002, HARD-002). Like /health this endpoint therefore
+        needs no credentials - it is one of the unauthenticated routes,
+        and it exposes no data.
       responses:
+        "307":
+          description: >
+            Shared-port mode: forward to the Web UI at /webui.
+          headers:
+            Location:
+              description: Forward target (relative "webui").
+              schema:
+                type: string
         "200":
-          description: The Web UI page.
+          description: >
+            Web interface (split-port mode): the Web UI page.
           content:
             text/html:
               schema:
@@ -107,20 +144,30 @@ paths:
   /webui:
     get:
       operationId: getWebUiAtWebui
-      summary: "Operator Web UI shell at /webui (Task #0016)"
+      summary: "Web UI location: shell (shared-port) / forward to / (web interface)"
       description: >
-        Serves the SAME self-contained Web UI page as /ui and /. In
-        Task #0016 (port separation): when proxy and web interface
-        share one port (--web-port == --port), the Web UI is available
-        at the dedicated /webui location; the web interface of a
-        split-port deployment serves it here as well. Same security
-        class as /ui: static shell without data, no credentials needed
-        (HARD-002).
+        The dedicated Web UI location of shared-port mode (Task #0016,
+        Task #0035): when proxy and web interface share one port
+        (--web-port == --port), the Web UI is served HERE (200) while
+        / and /ui forward to it. On the WEB INTERFACE of a split-port
+        deployment the UI already lives at /, so /webui forwards back to
+        the root (307, Location "/"). Same security class as /ui:
+        static shell without data / a data-free redirect, no
+        credentials needed (HARD-002).
       responses:
         "200":
-          description: The Web UI page.
+          description: >
+            Shared-port mode: the Web UI page.
           content:
             text/html:
+              schema:
+                type: string
+        "307":
+          description: >
+            Web interface (split-port mode): forward to the root /.
+          headers:
+            Location:
+              description: Forward target ("/").
               schema:
                 type: string
   /v1/models:
@@ -170,19 +217,21 @@ paths:
       summary: Forward a chat completion request to the provider (REQ-003)
       description: >
         Authenticates with the proxy key, checks that the requested model
-        (body field "model", format <provider_id>/<model_id> OR a bare model
-        id that resolves to exactly one model of the account's selection -
-        Task #0019, ADR-0004) is inside the account's selection (HARD-004),
-        then forwards the request to the provider's OpenAI-compatible
-        endpoint using the registered provider credential. A bare model id
-        matching no reachable model answers 403 "not reachable" (no
-        existence oracle); matching several reachable models answers 400
-        with the full references to choose from. The client's proxy key
-        and Authorization header are never forwarded (HARD-001). Provider
-        responses are returned with the provider credential redacted if the
-        provider echoes it (HARD-003). Providers of type "bridge"
-        (Task #0015) are relayed through their live bridge connection
-        instead of direct HTTP; an offline bridge answers 503.
+        (body field "model", format <provider_id>/<model_id> OR a bare
+        name that resolves to exactly one model of the account's selection
+        - a bare name matches the model id OR one of the model's
+        operator-defined aliases, Task #0019 ADR-0004 and Task #0032) is
+        inside the account's selection (HARD-004), then forwards the
+        request to the provider's OpenAI-compatible endpoint using the
+        registered provider credential. A bare name matching no reachable
+        model answers 403 "not reachable" (no existence oracle); matching
+        several reachable models answers 400 with the full references to
+        choose from. The client's proxy key and Authorization header are
+        never forwarded (HARD-001). Provider responses are returned with
+        the provider credential redacted if the provider echoes it
+        (HARD-003). Providers of type "bridge" (Task #0015) are relayed
+        through their live bridge connection instead of direct HTTP; an
+        offline bridge answers 503.
       security:
         - HTTPBearer: []
       requestBody:
@@ -197,8 +246,9 @@ paths:
                   type: string
                   description: >
                     Global model reference <provider_id>/<model_id>, or a
-                    bare model id that matches exactly one model of the
-                    account's selection (Task #0019, ADR-0004).
+                    bare name (model id or operator-defined alias, Task
+                    #0032) that matches exactly one model of the account's
+                    selection (Task #0019, ADR-0004).
               additionalProperties: true
       responses:
         "200":
@@ -213,8 +263,8 @@ paths:
         "400":
           description: >
             The request body is not a JSON object, lacks "model", or a bare
-            model id matches several reachable models (the answer lists the
-            full references to choose from).
+            name (model id or alias) matches several reachable models (the
+            answer lists the full references to choose from).
           content:
             application/json:
               schema:
@@ -224,8 +274,9 @@ paths:
         "403":
           description: >
             The model is not reachable for the account (HARD-004), the
-            provider of the model is not registered, or a bare model id
-            matches no reachable model (same answer - no existence oracle).
+            provider of the model is not registered, or a bare name
+            (model id or alias) matches no reachable model (same answer -
+            no existence oracle).
           content:
             application/json:
               schema:
@@ -430,8 +481,10 @@ paths:
       summary: Set model parameters manually (REQ-002)
       description: >
         Updates only the given fields (input/output modalities, attachment,
-        context/output limits); the model is marked as manually configured.
-        The model must exist - run a scan first.
+        context/output limits, alias names); the model is marked as manually
+        configured. The model must exist - run a scan first. Aliases
+        (Task #0032) are operator-defined names a bare request model may
+        resolve to.
       security:
         - HTTPBearer: []
       parameters:
@@ -1014,7 +1067,7 @@ components:
       type: object
       description: A model of a provider with its parameters (REQ-002).
       required: [provider_id, model_id, ref, display_name, input_modalities,
-                 output_modalities, attachment, auto_detected]
+                 output_modalities, attachment, auto_detected, aliases]
       properties:
         provider_id:
           type: string
@@ -1045,6 +1098,15 @@ components:
         auto_detected:
           type: boolean
           description: True when the provider exposed at least one parameter.
+        aliases:
+          type: array
+          items:
+            type: string
+          description: >
+            Operator-defined alias names (Task #0032). A bare "model" name
+            in a chat completion request resolves to this model when it
+            matches the model id OR one of its aliases, scoped by the
+            account's selection (HARD-004).
     Modality:
       type: string
       enum: [text, image, audio, video]
@@ -1068,6 +1130,14 @@ components:
         output_limit:
           type: integer
           minimum: 1
+        aliases:
+          type: array
+          items:
+            type: string
+          description: >
+            Operator-defined alias names (Task #0032). Replaces the alias
+            list; an alias must be a non-empty name without a "/" and is
+            rejected with 422 otherwise.
     ScanResult:
       type: object
       required: [model, detected_fields, missing_fields, auto_detected]

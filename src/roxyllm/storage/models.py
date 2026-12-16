@@ -104,6 +104,11 @@ class ModelInfo(BaseModel):
     context_limit: int | None = None
     output_limit: int | None = None
     auto_detected: bool = True
+    #: Operator-defined alias names (Task #0032). A bare ``model`` name in
+    #: a chat completion request resolves to this model when it matches the
+    #: model id OR one of its aliases - scoped by the account's selection
+    #: (HARD-004), exactly like the bare model id resolution of ADR-0004.
+    aliases: list[str] = Field(default_factory=list)
     created_at: datetime = Field(default_factory=_utc_now)
 
     @property
@@ -117,6 +122,25 @@ class ModelInfo(BaseModel):
         if not value.strip():
             raise ValueError("must not be empty")
         return value.strip()
+
+    @field_validator("aliases")
+    @classmethod
+    def _valid_aliases(cls, values: list[str]) -> list[str]:
+        """Aliases are bare names (Task #0032).
+
+        Each alias must be a non-empty string without a ``/`` - a name with
+        a slash would look like a full ``<provider_id>/<model_id>``
+        reference and is rejected at the system boundary.
+        """
+        cleaned: list[str] = []
+        for value in values:
+            value = value.strip()
+            if not value:
+                raise ValueError("alias must not be empty")
+            if "/" in value:
+                raise ValueError("alias must not contain '/'")
+            cleaned.append(value)
+        return cleaned
 
     @field_validator("context_limit", "output_limit")
     @classmethod

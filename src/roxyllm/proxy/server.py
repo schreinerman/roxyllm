@@ -21,13 +21,14 @@ Endpoints:
   proxy keys never grant management access. Implemented in
   ``roxyllm/proxy/management.py``.
 - ``GET /ui``, ``GET /`` and ``GET /webui``
-                                  - the operator Web UI shell (REQ-006,
-  Task #0012; root route added by Task #0013, REQ-007, so a web preview
-  opened at its base URL shows the UI instead of a 404; the /webui
-  location added by Task #0016 - the dedicated location when proxy and
-  web interface share one port): a static self-contained page; all its
-  data comes from the authenticated ``/api/v1`` API. Implemented in
-  ``roxyllm/proxy/webui.py``.
+                                  - the operator Web UI routes (REQ-006,
+  Task #0012; Task #0035 port routing): this full surface IS the
+  shared-port mode - the Web UI shell is served at the dedicated
+  ``/webui`` location while ``/`` (Task #0013, REQ-007: a web preview
+  opened at its base URL must reach the UI) and the legacy ``/ui``
+  forward there (307, relative Location). A static self-contained
+  page; all its data comes from the authenticated ``/api/v1`` API.
+  Implemented in ``roxyllm/proxy/webui.py``.
 - ``WS /bridge``                 - the provider bridge endpoint
   (Task #0015): a running ``roxyllm bridge`` CLI connects OUTBOUND with
   a bridge token and brings its LOCAL LLM provider into the proxy; the
@@ -39,12 +40,14 @@ Port separation (Task #0016): ``roxyllm serve`` runs the PROXY surface
 above on ``--port`` (default 8000) and the WEB INTERFACE (Web UI +
 ``/api/v1`` management API + openconfig download pointing at the proxy
 port) on ``--web-port`` (default 80) - two servers in one process over
-one shared service container (``build_services``). The web interface is
+one shared service container (``build_services``). Both ports can be
+assigned in an environment file (``LLMPROXY_PORT`` / ``LLMPROXY_WEB_PORT``,
+Task #0035). The web interface is
 built by ``roxyllm/proxy/webserver.py`` (``create_web_app``); this
 module's ``create_app`` builds the proxy surface (and, by default, the
 FULL surface for shared-port mode and single-process use). When both
-ports are equal, ``serve`` runs one ``create_app`` server and the Web UI
-is reachable at ``/webui`` as well.
+ports are equal, ``serve`` runs one ``create_app`` server: the Web UI is
+served at ``/webui`` and ``/`` / ``/ui`` forward there (Task #0035).
 
 Authentication (REQ-003): every endpoint except ``/health`` requires the
 ``Authorization: Bearer <proxy key>`` header with a valid proxy key; the
@@ -415,11 +418,13 @@ def create_app(
     app.state.bridge_registry = bridge_registry
     app.state.bridge_service = bridge_service
 
-    # Web UI shell (REQ-006, Task #0012): GET /ui serves the static page;
-    # all configuration data flows through the authenticated /api/v1 API.
-    # Task #0016: skipped in the proxy-only surface (webui=False); the
-    # web interface serves /, /ui and /webui on its own port.
+    # Web UI shell (REQ-006, Task #0012): all configuration data flows
+    # through the authenticated /api/v1 API. Task #0016: skipped in the
+    # proxy-only surface (webui=False); the web interface serves /, /ui
+    # and /webui on its own port. Task #0035 (port routing): the full
+    # surface IS shared-port mode - the Web UI lives at /webui and / and
+    # /ui forward there (the root namespace belongs to the proxy).
     if webui:
-        app.include_router(build_webui_router())
+        app.include_router(build_webui_router(shared_port=True))
 
     return app

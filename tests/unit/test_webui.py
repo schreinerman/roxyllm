@@ -2,8 +2,9 @@
 
 Proves:
 
-- the proxy serves the Web UI itself (``GET /ui``, no separate frontend
-  server) as a self-contained HTML page;
+- the proxy serves the Web UI itself (``GET /webui`` in the shared-port /
+  full surface; no separate frontend server) as a self-contained HTML
+  page, and the root ``/`` / legacy ``/ui`` forward there (Task #0035);
 - the page shell carries no configuration data and no secrets - all data
   flows through the operator-authenticated ``/api/v1`` management API
   (ADR-0002, HARD-002);
@@ -69,7 +70,9 @@ def environment(tmp_path: Path) -> SimpleNamespace:
 
 
 def test_ui_is_served_by_the_proxy(environment) -> None:
-    response = environment.client.get("/ui")
+    """Task #0035: in the full (shared-port) surface the Web UI is served
+    at its dedicated /webui location."""
+    response = environment.client.get("/webui")
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/html")
     assert response.headers.get("cache-control") == "no-store"
@@ -88,18 +91,27 @@ def test_ui_page_file_is_the_served_page() -> None:
     assert WEBUI_PAGE_PATH.read_text(encoding="utf-8").startswith("<!DOCTYPE html>")
 
 
-def test_root_serves_the_web_ui(environment) -> None:
-    """Task #0013 (REQ-007): GET / serves the same shell as /ui.
+def test_root_and_ui_forward_to_webui(environment) -> None:
+    """Task #0035 (port routing): in shared-port mode the root and /ui do
+    NOT serve the UI - they forward (307) to /webui.
 
-    The task board / MAInu Server open a preview at its base URL (the
-    root); without this route the preview answered 404
-    ({"detail":"Not Found"}) instead of the Web UI.
+    The forward Location is RELATIVE ("webui") so it survives a
+    path-prefixing proxy (the MAInu Server preview prefix - Task #0013
+    lesson): the task board opens a preview at its base URL and following
+    the forward must still reach the UI. Targets are fixed literals - no
+    open redirect.
     """
-    response = environment.client.get("/")
-    assert response.status_code == 200
-    assert response.headers["content-type"].startswith("text/html")
-    assert response.headers.get("cache-control") == "no-store"
-    assert response.text == environment.client.get("/ui").text
+    nofollow = TestClient(environment.client.app, follow_redirects=False)
+    for path in ("/", "/ui"):
+        response = nofollow.get(path)
+        assert response.status_code == 307, path
+        assert response.headers["location"] == "webui", path
+    # The forwarded page is the UI itself (the default client follows).
+    followed = environment.client.get("/")
+    assert followed.status_code == 200
+    assert followed.headers["content-type"].startswith("text/html")
+    assert followed.headers.get("cache-control") == "no-store"
+    assert followed.text == environment.client.get("/webui").text
 
 
 def test_ui_shell_carries_no_secrets(environment) -> None:

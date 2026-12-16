@@ -95,9 +95,12 @@ roxyllm proxy serve --port 8000 --web-port 8080
 
 - Proxy (client endpoints) on `127.0.0.1:8000`, Web UI on `127.0.0.1:8080`.
 - Defaults: proxy port `8000`, Web UI port `80` (binding port 80 needs
-  root/admin rights - use `--web-port 8080` otherwise).
+  root/admin rights - use `--web-port 8080` otherwise). Both ports can be
+  assigned in an environment file instead of the command line:
+  `LLMPROXY_PORT` (proxy) and `LLMPROXY_WEB_PORT` (web interface); the CLI
+  flags override (Task #0035).
 - Equal `--port`/`--web-port` runs ONE server (shared-port mode); the Web UI
-  is then additionally reachable at `/webui`.
+  is then served at `/webui` and `/` + `/ui` forward there.
 - Open `http://127.0.0.1:8080/` in a browser and log in with the management
   token to configure everything through the Web UI (see step 6).
 

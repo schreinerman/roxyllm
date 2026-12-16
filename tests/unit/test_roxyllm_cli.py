@@ -56,3 +56,31 @@ def test_bridge_subcommand_help_runs(capsys: pytest.CaptureFixture) -> None:
 def test_unknown_command_fails(data_dir: Path, capsys: pytest.CaptureFixture) -> None:
     assert roxyllm_cli.main(["nope"]) == 2
     assert "unknown command 'nope'" in capsys.readouterr().err
+
+
+def test_model_params_alias_option_round_trip(
+    data_dir: Path, capsys: pytest.CaptureFixture
+) -> None:
+    # Task #0032: the CLI --alias option stores operator-defined aliases.
+    from roxyllm.providers import ProviderRegistry
+    from roxyllm.storage.models import ModelInfo
+    from roxyllm.storage.store import ConfigStore, SecretsStore
+
+    config = ConfigStore(directory=data_dir)
+    secrets = SecretsStore(directory=data_dir)
+    provider = ProviderRegistry(config, secrets).register(
+        type="vllm", name="Stub", base_url="http://stub.example"
+    )
+    config.upsert_model(ModelInfo(provider_id=provider.id, model_id="m1"))
+
+    assert (
+        roxyllm_cli.main(
+            ["proxy", "model", "params", provider.id, "m1", "--alias", "coder", "--alias", "fast"]
+        )
+        == 0
+    )
+    out = capsys.readouterr().out
+    assert "aliases=[coder,fast]" in out
+
+    reloaded = ConfigStore(directory=data_dir).list_models(provider.id)
+    assert reloaded[0].aliases == ["coder", "fast"]

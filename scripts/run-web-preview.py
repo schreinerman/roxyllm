@@ -87,10 +87,12 @@ def project_python() -> str:
 MODULES = {
     # roxyllm itself (REQ-007): the preview exposes ONE port, so the
     # proxy runs in SHARED-PORT mode (Task #0016: --web-port == --port -
-    # one server serves the full surface). The Web UI is served at /ui,
-    # at the root / (the board opens a preview at its base URL, Task
-    # #0013) and at /webui (Task #0016), so the readiness probe waits
-    # for /ui (health: GET /health).
+    # one server serves the full surface). Task #0035 (port routing): the
+    # Web UI is served at /webui; the root / (which the board opens - the
+    # board ignores the "path" key, Task #0013) and /ui FORWARD there
+    # (307, relative Location - the forward survives the MAInu Server
+    # preview path prefix), so the readiness probe waits for /webui
+    # (health: GET /health).
     # The data dir is isolated under project/var/ (git-ignored) so a
     # preview never touches the operator's real config (STD-001 secure by
     # default); LLMPROXY_MANAGEMENT_TOKEN is inherited from the environment
@@ -103,7 +105,7 @@ MODULES = {
             "{python}", "-m", "roxyllm", "serve",
             "--host", "{host}", "--port", "{port}", "--web-port", "{port}",
         ],
-        "path": "/ui",
+        "path": "/webui",
         "env": {"LLMPROXY_DATA_DIR": str(PROJECT_ROOT / "var" / "roxyllm")},
     },
 }

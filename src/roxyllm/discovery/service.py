@@ -151,13 +151,16 @@ class ModelDiscovery:
         attachment: bool | None = None,
         context_limit: int | None = None,
         output_limit: int | None = None,
+        aliases: list[str] | None = None,
     ) -> ModelInfo:
         """Let the user select model parameters manually (REQ-002).
 
         Only the given fields are changed; the model is marked
         ``auto_detected=False`` because the operator - not the provider -
-        supplied them. Raises ``ModelNotFoundError`` when the model is not
-        registered for the provider (run ``persist_scan`` first).
+        supplied them. ``aliases`` (Task #0032) are operator-defined names
+        a bare request model may resolve to. Raises ``ModelNotFoundError``
+        when the model is not registered for the provider (run
+        ``persist_scan`` first).
         """
         existing = self._find_model(provider_id, model_id)
         updates: dict[str, object] = {"auto_detected": False}
@@ -173,6 +176,8 @@ class ModelDiscovery:
             updates["context_limit"] = context_limit
         if output_limit is not None:
             updates["output_limit"] = output_limit
+        if aliases is not None:
+            updates["aliases"] = aliases
         merged = {**existing.model_dump(), **updates}
         return self.config.upsert_model(ModelInfo.model_validate(merged))
 
@@ -265,6 +270,9 @@ class ModelDiscovery:
             for field_name in MANUAL_PARAMETER_FIELDS:
                 if field_name not in result.detected_fields:
                     data[field_name] = existing_data[field_name]
+        # Aliases are operator-defined (Task #0032) - no provider ever
+        # exposes them, so they ALWAYS survive a re-scan.
+        data["aliases"] = list(existing.aliases)
         data["auto_detected"] = result.auto_detected
         return ModelInfo.model_validate(data)
 

@@ -8,7 +8,9 @@ Proves the credential isolation of the proxy against stub providers
 - models outside the account's selection are not reachable (HARD-004);
 - error messages and echoed credentials never leak (HARD-003);
 - a bare model id (no slash) resolves to the unique model of the
-  account's selection (Task #0019, ADR-0004) - HARD-004 stays in force.
+  account's selection (Task #0019, ADR-0004) - HARD-004 stays in force;
+- a bare name may also be an operator-defined ALIAS of a model
+  (Task #0032) - same scoping, same error semantics.
 """
 
 from __future__ import annotations
@@ -358,3 +360,146 @@ def test_bare_model_id_is_case_sensitive(landscape) -> None:
     )
     with pytest.raises(ModelNotReachable):
         forwarder.forward_chat(account, {"model": "LLAMA3"})
+
+
+# --- Model alias resolution (Task #0032) --------------------------------------------
+
+
+@pytest.fixture()
+def alias_landscape(tmp_path: Path, recorded: RecordedRequest):
+    """Provider with two models; ``qwen3`` gets the operator alias ``coder``.
+
+    Provider A (vllm): ``llama3`` + ``qwen3`` (aliases: ``coder``).
+    Provider B (ollama): ``mistral`` (aliases: ``writer``).
+    Returns ``(config, registry, provider_a, provider_b, forwarder)``.
+    """
+    config = ConfigStore(directory=tmp_path)
+    secrets = SecretsStore(directory=tmp_path)
+    registry = ProviderRegistry(config, secrets)
+    provider_a = registry.register(
+        type="vllm",
+        name="Stub vLLM",
+        base_url="http://a.example",
+        credential=PROVIDER_CREDENTIAL,
+    )
+    provider_b = registry.register(
+        type="ollama",
+        name="Stub Ollama",
+        base_url="http://b.example",
+        credential="credential-b-0032",
+    )
+    config.upsert_model(
+        ModelInfo(provider_id=provider_a.id, model_id="llama3")
+    )
+    config.upsert_model(
+        ModelInfo(provider_id=provider_a.id, model_id="qwen3", aliases=["coder"])
+    )
+    config.upsert_model(
+        ModelInfo(provider_id=provider_b.id, model_id="mistral", aliases=["writer"])
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        recorded.method = request.method
+        recorded.url = str(request.url)
+        recorded.headers = dict(request.headers)
+        recorded.json = json.loads(request.content)
+        return httpx.Response(200, json={"id": "chatcmpl-1", "model": recorded.json["model"]})
+
+    return config, registry, provider_a, provider_b, make_forwarder(registry, handler)
+
+
+def test_alias_resolves_to_its_model(alias_landscape, recorded: RecordedRequest) -> None:
+    """The bare alias routes to the model - with the provider's own id upstream."""
+    _, registry, provider_a, _, forwarder = alias_landscape
+    account = AccountService(registry.config).create_account("solo", provider_ids=[provider_a.id])
+    response = forwarder.forward_chat(account, {"model": "coder", "messages": []})
+    assert response.status_code == 200
+    assert recorded.url == f"http://a.example{CHAT_COMPLETIONS_PATH}"
+    assert recorded.headers["authorization"] == f"Bearer {PROVIDER_CREDENTIAL}"
+    # The provider sees its OWN model id - never the alias.
+    assert recorded.json["model"] == "qwen3"
+
+
+def test_model_id_still_resolves_alongside_aliases(alias_landscape) -> None:
+    _, registry, provider_a, _, forwarder = alias_landscape
+    account = AccountService(registry.config).create_account("solo", provider_ids=[provider_a.id])
+    assert forwarder.forward_chat(account, {"model": "qwen3"}).status_code == 200
+    assert forwarder.forward_chat(account, {"model": "llama3"}).status_code == 200
+
+
+def test_alias_outside_account_selection_is_not_reachable(alias_landscape) -> None:
+    """HARD-004 stays in force: aliases resolve only inside the selection."""
+    _, registry, _, provider_b, forwarder = alias_landscape
+    account = AccountService(registry.config).create_account(
+        "b-only", provider_ids=[provider_b.id]
+    )
+    # "coder" is an alias of a model on provider A - outside this account.
+    with pytest.raises(ModelNotReachable) as excinfo:
+        forwarder.forward_chat(account, {"model": "coder"})
+    assert excinfo.value.status_code == 403
+    assert "not reachable" in str(excinfo.value)
+
+
+def test_alias_respects_model_refs(alias_landscape) -> None:
+    _, registry, provider_a, _, forwarder = alias_landscape
+    account = AccountService(registry.config).create_account(
+        "refs", provider_ids=[provider_a.id], model_refs=[f"{provider_a.id}/llama3"]
+    )
+    # llama3 is in the model_refs; qwen3 (aliased "coder") is not.
+    assert forwarder.forward_chat(account, {"model": "llama3"}).status_code == 200
+    with pytest.raises(ModelNotReachable):
+        forwarder.forward_chat(account, {"model": "coder"})
+
+
+def test_alias_matching_several_reachable_models_is_rejected(alias_landscape) -> None:
+    """Same alias on two reachable models -> 400 with the own full refs."""
+    _, registry, provider_a, provider_b, forwarder = alias_landscape
+    # Give provider B's mistral the SAME alias "coder" -> ambiguous.
+    mistral = next(
+        m for m in registry.config.list_models(provider_b.id) if m.model_id == "mistral"
+    )
+    mistral.aliases = ["coder"]
+    registry.config.upsert_model(mistral)
+    account = AccountService(registry.config).create_account(
+        "both", provider_ids=[provider_a.id, provider_b.id]
+    )
+    with pytest.raises(InvalidModelReference) as excinfo:
+        forwarder.forward_chat(account, {"model": "coder"})
+    message = str(excinfo.value)
+    assert f"{provider_a.id}/qwen3" in message
+    assert f"{provider_b.id}/mistral" in message
+    assert PROVIDER_CREDENTIAL not in message  # HARD-003
+
+
+def test_alias_colliding_with_another_model_id_is_rejected(alias_landscape) -> None:
+    """An alias equal to another reachable model's id -> ambiguous (400)."""
+    _, registry, provider_a, provider_b, forwarder = alias_landscape
+    # Alias "llama3" on provider B's mistral collides with provider A's
+    # llama3 model id - both reachable for the account.
+    mistral = next(
+        m for m in registry.config.list_models(provider_b.id) if m.model_id == "mistral"
+    )
+    mistral.aliases = ["llama3"]
+    registry.config.upsert_model(mistral)
+    account = AccountService(registry.config).create_account(
+        "both", provider_ids=[provider_a.id, provider_b.id]
+    )
+    with pytest.raises(InvalidModelReference):
+        forwarder.forward_chat(account, {"model": "llama3"})
+
+
+def test_unknown_alias_answers_not_reachable(alias_landscape) -> None:
+    """No match = same answer as any unreachable model (no oracle, STD-001)."""
+    _, registry, _, _, forwarder = alias_landscape
+    account = AccountService(registry.config).create_account("solo", provider_ids=[])
+    with pytest.raises(ModelNotReachable) as excinfo:
+        forwarder.forward_chat(account, {"model": "no-such-alias"})
+    assert excinfo.value.status_code == 403
+
+
+def test_alias_is_case_sensitive(alias_landscape) -> None:
+    """Exact match only - no fuzzy matching against the aliases."""
+    _, registry, provider_a, _, forwarder = alias_landscape
+    account = AccountService(registry.config).create_account("solo", provider_ids=[provider_a.id])
+    with pytest.raises(ModelNotReachable):
+        forwarder.forward_chat(account, {"model": "Coder"})

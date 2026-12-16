@@ -1,12 +1,15 @@
 """Web interface HTTP surface on its own port (Task #0016, REQ-006).
 
-Split-port deployment (``roxyllm serve --port 8000 --web-port 80``):
-the PROXY surface (client endpoints + ``WS /bridge``) listens on
-``--port``; the WEB INTERFACE built here listens on ``--web-port``:
+Split-port deployment (``roxyllm serve --port 8000 --web-port 80``;
+both ports assignable via the environment - LLMPROXY_PORT /
+LLMPROXY_WEB_PORT, Task #0035): the PROXY surface (client endpoints +
+``WS /bridge``) listens on ``--port``; the WEB INTERFACE built here
+listens on ``--web-port``:
 
-- web port: ``GET /health``, ``GET /`` / ``GET /ui`` / ``GET /webui``
-  (the operator Web UI shell), ``/api/v1/*`` (the management API,
-  ADR-0002) and ``GET /openconfig.json``.
+- web port: ``GET /health``, ``GET /`` / ``GET /ui``
+  (the operator Web UI shell - Task #0035: the UI lives at the root on
+  its own port), ``GET /webui`` (forwards to ``/``), ``/api/v1/*``
+  (the management API, ADR-0002) and ``GET /openconfig.json``.
 - proxy port: ``GET /health``, ``/v1/models``,
   ``POST /v1/chat/completions``, ``GET /openconfig.json``, ``WS /bridge``
   (see ``roxyllm/proxy/server.py``).
@@ -22,8 +25,8 @@ at the web port. The export keeps its proxy-key authentication and
 account scoping there (HARD-002/HARD-004), identical to the proxy copy.
 
 When both ports are equal, ``serve`` runs ONE ``create_app`` server
-(full surface; the Web UI is additionally reachable at ``/webui``) and
-this module is not used.
+(full surface; the Web UI is served at ``/webui`` and ``/`` / ``/ui``
+forward there - Task #0035) and this module is not used.
 
 Note: like ``server.py`` this module deliberately does NOT use
 ``from __future__ import annotations`` - FastAPI resolves the endpoint
@@ -187,8 +190,10 @@ def create_web_app(
         )
     )
 
-    # Web UI shell (REQ-006, Task #0012; /webui since Task #0016).
-    app.include_router(build_webui_router())
+    # Web UI shell (REQ-006, Task #0012). Task #0035 (port routing): on
+    # the web interface's own port the UI is served at / and /ui; /webui
+    # forwards back to /.
+    app.include_router(build_webui_router(shared_port=False))
 
     # Test/inspection access to the live bridge state (in memory, no
     # secret material - the registry holds connections, never tokens).

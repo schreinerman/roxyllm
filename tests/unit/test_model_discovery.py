@@ -251,6 +251,66 @@ def test_set_model_parameters_partial_update_keeps_other_fields(
     assert updated.output_limit == 50
 
 
+def test_set_model_parameters_with_aliases(
+    config: ConfigStore, secrets: SecretsStore, tmp_path: Path
+) -> None:
+    # Task #0032: operator-defined aliases are stored per model.
+    registry = ProviderRegistry(config, secrets)
+    provider = registry.register(
+        type="vllm", name="Stub vLLM", base_url="http://stub.example"
+    )
+    discovery = ModelDiscovery(config, secrets)
+    discovery.persist_scan(provider, client=ollama_stub_without_metadata())
+
+    updated = discovery.set_model_parameters(
+        provider.id, "plain-model", aliases=["fast", " quick "]
+    )
+    assert updated.aliases == ["fast", "quick"]  # stripped at the boundary
+
+    reloaded = ConfigStore(directory=tmp_path).list_models(provider.id)
+    by_id = {model.model_id: model for model in reloaded}
+    assert by_id["plain-model"].aliases == ["fast", "quick"]
+
+
+def test_set_model_parameters_rejects_alias_with_slash(
+    config: ConfigStore, secrets: SecretsStore
+) -> None:
+    # Task #0032: an alias with "/" would look like a full reference.
+    registry = ProviderRegistry(config, secrets)
+    provider = registry.register(
+        type="vllm", name="Stub vLLM", base_url="http://stub.example"
+    )
+    discovery = ModelDiscovery(config, secrets)
+    discovery.persist_scan(provider, client=ollama_stub_without_metadata())
+    with pytest.raises(ValueError):
+        discovery.set_model_parameters(provider.id, "plain-model", aliases=["p/m"])
+
+
+def test_persist_scan_keeps_aliases_on_rescan(
+    config: ConfigStore, secrets: SecretsStore
+) -> None:
+    # Task #0032: aliases are operator-defined - no provider exposes them,
+    # so a re-scan must never discard them.
+    registry = ProviderRegistry(config, secrets)
+    provider = registry.register(
+        type="vllm", name="Stub vLLM", base_url="http://stub.example"
+    )
+    discovery = ModelDiscovery(config, secrets)
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/models":
+            return httpx.Response(200, json={"data": [{"id": "m1"}]})
+        return httpx.Response(404, json={})
+
+    discovery.persist_scan(provider, client=stub_client(handle))
+    discovery.set_model_parameters(provider.id, "m1", aliases=["coder"])
+
+    results = discovery.persist_scan(provider, client=stub_client(handle))
+    assert results[0].model.aliases == ["coder"]
+    reloaded = ConfigStore.list_models(config, provider.id)
+    assert reloaded[0].aliases == ["coder"]
+
+
 def test_set_model_parameters_unknown_model_raises(
     config: ConfigStore, secrets: SecretsStore
 ) -> None:

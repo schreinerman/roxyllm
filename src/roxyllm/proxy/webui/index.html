@@ -462,6 +462,8 @@ function renderModels(area, provider, scanResults) {
   for (const r of scanResults) {
     const m = r.model;
     html += "<tr><td class=\"mono\">" + esc(m.ref) +
+      (m.aliases && m.aliases.length
+        ? ' <span class="badge">aliases: ' + esc(m.aliases.join(", ")) + "</span>" : "") +
       (r.missing_fields.length ? ' <span class="badge warn">manual: ' +
         esc(r.missing_fields.join(", ")) + "</span>" : "") + "</td>" +
       "<td>" + esc(m.input_modalities.join(", ")) + "</td>" +
@@ -505,6 +507,9 @@ function renderParamForm(td, provider, m) {
     (m.context_limit ?? "") + '"></div>' +
     '<div><label>Output limit</label><input name="outlimit" type="number" min="1" value="' +
     (m.output_limit ?? "") + '"></div>' +
+    '<div><label>Aliases (comma-separated; bare request names that resolve ' +
+    "to this model)</label><input name=\"aliases\" type=\"text\" value=\"" +
+    esc((m.aliases ?? []).join(", ")) + '"></div>' +
     '<button class="small" data-act="save-params">Save parameters</button></div>';
   td.querySelector("[data-act=save-params]").addEventListener("click", async () => {
     const form = td.querySelector(".paramform");
@@ -514,6 +519,8 @@ function renderParamForm(td, provider, m) {
       const v = form.querySelector('[name="' + name + '"]').value;
       return v === "" ? null : Number(v);
     };
+    const aliases = form.querySelector('[name="aliases"]').value
+      .split(",").map((s) => s.trim()).filter((s) => s !== "");
     try {
       await api("PATCH", "/api/v1/providers/" + encodeURIComponent(provider.id) +
         "/models/" + encodeURIComponent(m.model_id), {
@@ -522,6 +529,7 @@ function renderParamForm(td, provider, m) {
         attachment: form.querySelector('[name=att]').checked,
         context_limit: num("ctx"),
         output_limit: num("outlimit"),
+        aliases: aliases,
       });
       await loadModels(provider.id);
       renderProviders();

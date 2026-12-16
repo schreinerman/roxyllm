@@ -25,12 +25,20 @@ EXPOSE 8000
 
 # Liveness via the unauthenticated /health endpoint (REQ-003 surface).
 # No curl/wget installed in the runtime image (MAInu BeST docker.md).
+# The probe port follows LLMPROXY_PORT (Task #0035) so an environment
+# reassignment of the proxy port does not fake a dead container.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-    CMD ["python", "-c", "import sys,urllib.request; r=urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4); sys.exit(0 if r.status == 200 else 1)"]
+    CMD ["python", "-c", "import os,sys,urllib.request; p=(os.environ.get('LLMPROXY_PORT') or '8000').strip() or '8000'; r=urllib.request.urlopen(f'http://127.0.0.1:{p}/health', timeout=4); sys.exit(0 if r.status == 200 else 1)"]
 
 # Bind all interfaces inside the container; the published port is mapped in
 # docker-compose.yml. Management token: LLMPROXY_MANAGEMENT_TOKEN env (ADR-0002).
-# Task #0016: --web-port == --port runs the SHARED-PORT mode (one server,
-# full surface; the Web UI is reachable at /webui, /ui and / on the single
-# published port) - the container runs as non-root and cannot bind port 80.
-CMD ["python", "-m", "roxyllm", "serve", "--host", "0.0.0.0", "--port", "8000", "--web-port", "8000"]
+# Task #0016/#0035: the proxy port resolves from LLMPROXY_PORT inside serve
+# (default 8000). The web port defaults to 8000 here (the container runs as
+# non-root and cannot bind port 80): --web-port == --port runs the
+# SHARED-PORT mode (ONE server, Web UI at /webui; / and /ui forward there).
+# Set LLMPROXY_WEB_PORT to a DIFFERENT value (env file / compose environment)
+# for split-port mode and publish that port in docker-compose.yml. The
+# ${LLMPROXY_WEB_PORT:-8000} expansion also covers an EMPTY variable (an
+# --env-file line "LLMPROXY_WEB_PORT=" would otherwise reach serve empty and
+# fall back to port 80). "exec" keeps python the signal target (docker stop).
+CMD exec python -m roxyllm serve --host 0.0.0.0 --web-port "${LLMPROXY_WEB_PORT:-8000}"

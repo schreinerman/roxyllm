@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,6 +7,8 @@ name = "roxyllm"
 version = "0.2.0"
 description = "RoxyLLM - reverse proxy LLM management for your LLM providers"
 readme = "README.md"
+# Task #0036: the project is released under Apache-2.0 (SPDX, PEP 639).
+license = "Apache-2.0"
 requires-python = ">=3.11"
 dependencies = [
     "pydantic==2.14.4",
@@ -21,6 +23,10 @@ dependencies = [
 # `roxyllm bridge ...` (formerly `llm-proxy-bridge`). The module entries
 # `python -m roxyllm` and `python -m roxyllm.bridge` keep working.
 roxyllm = "roxyllm.cli:main"
+
+[tool.setuptools]
+# Ship the Apache-2.0 license text inside the wheel (PEP 639, Task #0036).
+license-files = ["LICENSE"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

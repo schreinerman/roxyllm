@@ -323,6 +323,36 @@ def test_model_and_provider_not_found(environment) -> None:
     assert ghost_model.status_code == 404
 
 
+def test_set_and_list_model_aliases(environment) -> None:
+    # Task #0032: operator-defined aliases round-trip through the
+    # management API and are listed with the model.
+    client = environment.client
+    headers = _operator()
+    provider = _register_provider(client, headers)
+    client.post(f"/api/v1/providers/{provider['id']}/models/scan", headers=headers)
+
+    patched = client.patch(
+        f"/api/v1/providers/{provider['id']}/models/plain-model",
+        headers=headers,
+        json={"aliases": ["fast", "quick"]},
+    )
+    assert patched.status_code == 200
+    assert patched.json()["aliases"] == ["fast", "quick"]
+
+    models = client.get(f"/api/v1/providers/{provider['id']}/models", headers=headers).json()
+    by_id = {model["model_id"]: model for model in models}
+    assert by_id["plain-model"]["aliases"] == ["fast", "quick"]
+    assert by_id["meta-model"]["aliases"] == []
+
+    # An alias with "/" would look like a full reference - rejected 422.
+    bad = client.patch(
+        f"/api/v1/providers/{provider['id']}/models/plain-model",
+        headers=headers,
+        json={"aliases": ["p/m"]},
+    )
+    assert bad.status_code == 422
+
+
 def test_scan_unreachable_provider_answers_502(tmp_path: Path) -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(500, text="upstream failure body")

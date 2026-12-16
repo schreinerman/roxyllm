@@ -68,8 +68,9 @@ work identically.
 The proxy serves a self-contained Web UI (no external assets, no build
 step):
 
-- URL: `http://<host>:<web-port>/` (also `/ui`; in shared-port mode also
-  `/webui` - the Docker image and the web preview use this mode).
+- URL: `http://<host>:<web-port>/` (also `/ui`; in shared-port mode the UI
+  is served at `/webui` and `/` + `/ui` forward there - the Docker image
+  and the web preview use this mode; Task #0035).
 - Login: the **management token** (`LLMPROXY_MANAGEMENT_TOKEN`), kept in
   sessionStorage only. Without a configured token every management request
   answers 401 (secure by default).
@@ -103,6 +104,9 @@ roxyllm proxy provider list                 # note the provider id
 roxyllm proxy model scan <provider_id>
 roxyllm proxy model params <provider_id> <model_id> \
   --input text --output text --context-limit 32768 --output-limit 4096
+#    optionally give the model an alias (repeatable): clients may then
+#    use the alias as the bare "model" name in chat completions:
+#roxyllm proxy model params <provider_id> <model_id> --alias coder
 
 # 3. Create an account and select providers/models:
 roxyllm proxy account add --name team-a --provider-id <provider_id>
@@ -118,8 +122,13 @@ roxyllm proxy key list                      # records only, no key material
 # 5. Serve:
 roxyllm proxy serve --port 8000 --web-port 8080
 #    defaults: proxy 127.0.0.1:8000, Web UI 127.0.0.1:80;
-#    equal --port/--web-port runs ONE server (shared-port mode, Web UI at
-#    /webui as well); binding port 80 needs root/admin rights.
+#    equal --port/--web-port runs ONE server (shared-port mode: the Web UI
+#    is served at /webui, / and /ui forward there); binding port 80 needs
+#    root/admin rights.
+#    The ports also come from the environment (Task #0035) - assign
+#    different ports for webui and proxy in an environment file:
+#      LLMPROXY_PORT=8000 LLMPROXY_WEB_PORT=8080 roxyllm proxy serve
+#    (CLI flags override the environment).
 ```
 
 `run.sh` wraps the same CLI: `bash run.sh serve ...`,
@@ -180,8 +189,10 @@ models gets empty provider blocks and no `model` key.
 Local providers behind NAT/firewall (laptop, home server) connect OUTBOUND
 to the proxy with a one-time bridge token - no inbound port, encrypted
 (`wss://`) whenever the proxy URL is https. Only the requests RoxyLLM itself
-builds travel through the bridge; no client key, provider credential or
-bridge token reaches the local provider.
+builds travel through the bridge; no client key, credential stored on the
+proxy or bridge token reaches the local provider. If the local provider
+itself requires an API key, pass it to the bridge with `--provider-key-env`
+(it stays on the bridge machine and is sent as `Authorization: Bearer`).
 
 ```bash
 # On the proxy machine - create a bridge token (printed exactly once;
@@ -192,6 +203,16 @@ roxyllm proxy bridge add --label laptop
 export ROXYLLM_BRIDGE_TOKEN=<bridge-token>
 roxyllm bridge -u https://proxy.example.com \
   --token-env ROXYLLM_BRIDGE_TOKEN -p http://127.0.0.1:8000/
+
+# If the local provider requires an API key (optional):
+# export ROXYLLM_LOCAL_PROVIDER_KEY=<local-provider-key>
+# add: --provider-key-env ROXYLLM_LOCAL_PROVIDER_KEY
+
+# Optional (Task #0034): save all parameters as a config file and run the
+# bridge from it, optionally as a background daemon:
+# roxyllm bridge -w bridge.json -u https://proxy.example.com \
+#   --token-env ROXYLLM_BRIDGE_TOKEN -p http://127.0.0.1:8000/
+# roxyllm bridge -c bridge.json -d   # daemon; logs to ./roxyllm-bridge.log
 
 # Back on the proxy machine - use it like any other provider:
 roxyllm proxy model scan bridge-<token_id>
