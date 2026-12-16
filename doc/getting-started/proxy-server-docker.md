@@ -39,6 +39,17 @@ LLMPROXY_PORT=8000
 # there). Set a DIFFERENT value for split-port mode (Web UI on its own
 # port) and publish it in docker-compose.yml (ports section).
 LLMPROXY_WEB_PORT=
+
+# security.txt (Task #0040, RFC 9116 / EU CRA Art. 13): RoxyLLM serves
+# YOUR vulnerability disclosure contact at /.well-known/security.txt
+# (alias /security.txt). LLMPROXY_SECURITY_CONTACT is REQUIRED
+# (mailto:/https:/callto: URI); empty = the endpoint answers 404 -
+# RoxyLLM never invents disclosure data. The manufacturer's CVD for the
+# RoxyLLM product is doc/security/cvd-policy.md (info@io-expert.com).
+LLMPROXY_SECURITY_CONTACT=mailto:security@example.org
+LLMPROXY_SECURITY_EXPIRES=2027-12-31T23:59:59Z
+# Optional further fields: LLMPROXY_SECURITY_ENCRYPTION, _POLICY,
+# _ACKNOWLEDGMENTS, _CANONICAL, _LANGUAGES (see .env.example).
 ```
 
 ## 3 Build and Start
@@ -67,6 +78,7 @@ What the stack does:
 
 ```bash
 curl http://localhost:8000/health          # {"status":"ok"}
+curl http://localhost:8000/.well-known/security.txt   # your CVD contact (404 if LLMPROXY_SECURITY_CONTACT is unset)
 ```
 
 Open `http://localhost:8000/webui` in a browser (`/` and `/ui` forward

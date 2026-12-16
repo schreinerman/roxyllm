@@ -471,6 +471,94 @@ def test_alias_matching_several_reachable_models_is_rejected(alias_landscape) ->
     assert PROVIDER_CREDENTIAL not in message  # HARD-003
 
 
+# --- Account-level alias bindings (Task #0044, ADR-0005) ----------------------------
+
+
+@pytest.fixture()
+def ambiguous_alias_landscape(alias_landscape):
+    """The alias_landscape with "coder" on BOTH reachable models.
+
+    Provider A (vllm): ``qwen3`` (alias ``coder``); provider B (ollama):
+    ``mistral`` re-aliased to ``coder`` -> the name is ambiguous without
+    a binding. Returns ``(config, registry, provider_a, provider_b,
+    forwarder)`` like ``alias_landscape``.
+    """
+    config, registry, provider_a, provider_b, forwarder = alias_landscape
+    mistral = next(
+        m for m in registry.config.list_models(provider_b.id) if m.model_id == "mistral"
+    )
+    mistral.aliases = ["coder"]
+    registry.config.upsert_model(mistral)
+    return config, registry, provider_a, provider_b, forwarder
+
+
+def test_alias_binding_resolves_an_ambiguous_name(
+    ambiguous_alias_landscape, recorded: RecordedRequest
+) -> None:
+    """The binding wins: the ambiguous name routes to the bound model."""
+    _, registry, provider_a, provider_b, forwarder = ambiguous_alias_landscape
+    service = AccountService(registry.config)
+    account = service.create_account(
+        "both", provider_ids=[provider_a.id, provider_b.id]
+    )
+    account = service.set_selection(
+        account.id, alias_targets={"coder": f"{provider_b.id}/mistral"}
+    )
+    response = forwarder.forward_chat(account, {"model": "coder", "messages": []})
+    assert response.status_code == 200
+    # The bound provider/model served the request - with its OWN model id.
+    assert recorded.url == f"http://b.example{CHAT_COMPLETIONS_PATH}"
+    assert recorded.headers["authorization"] == "Bearer credential-b-0032"
+    assert recorded.json["model"] == "mistral"
+
+
+def test_alias_binding_can_pin_the_other_candidate(
+    ambiguous_alias_landscape, recorded: RecordedRequest
+) -> None:
+    _, registry, provider_a, provider_b, forwarder = ambiguous_alias_landscape
+    service = AccountService(registry.config)
+    account = service.create_account(
+        "both", provider_ids=[provider_a.id, provider_b.id]
+    )
+    account = service.set_selection(
+        account.id, alias_targets={"coder": f"{provider_a.id}/qwen3"}
+    )
+    assert forwarder.forward_chat(account, {"model": "coder"}).status_code == 200
+    assert recorded.url == f"http://a.example{CHAT_COMPLETIONS_PATH}"
+    assert recorded.json["model"] == "qwen3"
+
+
+def test_alias_binding_outside_the_selection_answers_403(ambiguous_alias_landscape) -> None:
+    """HARD-004 defense in depth: a binding outside the selection is 403.
+
+    The selection endpoint refuses such bindings (400); this proves the
+    request path rejects them too when an account record carries one
+    anyway (e.g. config edited outside the API) - no existence oracle.
+    """
+    _, registry, provider_a, provider_b, forwarder = ambiguous_alias_landscape
+    account = Account(
+        name="scoped",
+        provider_ids=[provider_b.id],
+        alias_targets={"coder": f"{provider_a.id}/qwen3"},
+    )
+    with pytest.raises(ModelNotReachable) as excinfo:
+        forwarder.forward_chat(account, {"model": "coder"})
+    assert excinfo.value.status_code == 403
+
+
+def test_alias_binding_still_honours_model_refs(ambiguous_alias_landscape) -> None:
+    """A binding to a model outside model_refs is not reachable (HARD-004)."""
+    _, registry, provider_a, provider_b, forwarder = ambiguous_alias_landscape
+    account = Account(
+        name="refs",
+        provider_ids=[provider_a.id, provider_b.id],
+        model_refs=[f"{provider_b.id}/mistral"],
+        alias_targets={"coder": f"{provider_a.id}/qwen3"},
+    )
+    with pytest.raises(ModelNotReachable):
+        forwarder.forward_chat(account, {"model": "coder"})
+
+
 def test_alias_colliding_with_another_model_id_is_rejected(alias_landscape) -> None:
     """An alias equal to another reachable model's id -> ambiguous (400)."""
     _, registry, provider_a, provider_b, forwarder = alias_landscape

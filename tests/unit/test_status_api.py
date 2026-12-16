@@ -120,7 +120,7 @@ def test_status_never_carries_key_material(environment) -> None:
     token_entry = next(k for k in response.json()["keys"] if k["key_id"] == seeded["key"]["key_id"])
     assert set(token_entry) == {
         "key_id", "account_id", "label", "created_at",
-        "clients_active", "requests_total", "last_seen",
+        "clients_active", "requests_total", "last_seen", "machines",
     }
 
 
@@ -325,11 +325,81 @@ def test_activity_tracker_counts_and_prunes() -> None:
 
 
 def test_activity_tracker_never_exposes_fingerprints() -> None:
-    """Privacy: only COUNTS leave the tracker - never the fingerprints."""
+    """Privacy: only COUNTS and anonymized machine ids leave the tracker."""
     tracker = ClientActivityTracker()
     tracker.record("k1", user_agent="ua-a", client_host="10.0.0.1", now=time.time())
     stats = tracker.stats("k1")
     assert set(stats) == {"clients_active", "requests_total", "last_seen"}
+
+
+# --- Machines per token endpoint (Task #0038) --------------------------------------
+
+
+def test_status_lists_the_machines_per_token_endpoint(environment) -> None:
+    """Clicking a token shows which machines are connected (Task #0038).
+
+    Each machine appears with an ANONYMIZED id (a truncated one-way
+    hash) and its last seen time - never the User-Agent, the source
+    address, or the full fingerprint.
+    """
+    client = environment.client
+    seeded = _seed_configuration(client)
+    headers = {"Authorization": f"Bearer {seeded['key']['api_key']}"}
+
+    def token_entry() -> dict:
+        snapshot = client.get("/api/v1/status", headers=_operator()).json()
+        return next(k for k in snapshot["keys"] if k["key_id"] == seeded["key"]["key_id"])
+
+    # No client yet -> empty machine list.
+    assert token_entry()["machines"] == []
+
+    # Two distinct machines connect (different User-Agent).
+    assert client.get(
+        "/v1/models", headers={**headers, "User-Agent": "machine-alpha"}
+    ).status_code == 200
+    assert client.get(
+        "/v1/models", headers={**headers, "User-Agent": "machine-beta"}
+    ).status_code == 200
+    assert client.get(
+        "/v1/models", headers={**headers, "User-Agent": "machine-alpha"}
+    ).status_code == 200  # alpha again -> still ONE machine
+
+    entry = token_entry()
+    machines = entry["machines"]
+    assert entry["clients_active"] == len(machines) == 2
+    # Newest first: machine-alpha was seen last.
+    assert machines[0]["last_seen"] >= machines[1]["last_seen"]
+    for machine in machines:
+        assert set(machine) == {"machine_id", "last_seen"}
+        # Anonymized: 8 hex characters, a prefix of the fingerprint.
+        assert len(machine["machine_id"]) == 8
+        int(machine["machine_id"], 16)  # valid hex
+    machine_ids = {m["machine_id"] for m in machines}
+    assert len(machine_ids) == 2  # distinct machines, distinct ids
+    # No raw identity leaks: no User-Agent strings, no full fingerprints.
+    body = client.get("/api/v1/status", headers=_operator()).text
+    for user_agent in ("machine-alpha", "machine-beta"):
+        assert user_agent not in body
+        raw = hashlib.sha256(f"{user_agent}|testclient".encode()).hexdigest()
+        assert raw not in body  # the full fingerprint is never exposed
+    assert seeded["key"]["api_key"] not in body
+
+
+def test_activity_tracker_machines_prunes_and_orders() -> None:
+    """machines(): newest first, pruned to the window (Task #0038)."""
+    tracker = ClientActivityTracker(window_seconds=100.0)
+    now = time.time()
+    tracker.record("k1", user_agent="ua-a", client_host="10.0.0.1", now=now)
+    tracker.record("k1", user_agent="ua-b", client_host="10.0.0.1", now=now + 50)
+
+    machines = tracker.machines("k1", now=now + 60)
+    assert len(machines) == 2
+    assert machines[0]["last_seen"] >= machines[1]["last_seen"]
+    assert len(machines[0]["machine_id"]) == 8
+    # Unknown key -> empty list.
+    assert tracker.machines("k-missing", now=now + 60) == []
+    # Outside the window both machines are pruned.
+    assert tracker.machines("k1", now=now + 1000.0) == []
 
 
 # --- The Web UI shell carries the status page --------------------------------------
@@ -342,3 +412,10 @@ def test_webui_page_carries_the_status_page(environment) -> None:
     # The diagram is inline SVG built by the page itself (no external lib).
     assert 'id="graph"' in body
     assert "<script src=" not in body
+    # Task #0038: clicking a token highlights its complete backward path
+    # (token -> account -> providers -> reachable models) and the detail
+    # panel lists the reachable models and the connected machines.
+    assert "pathHighlight" in body
+    assert "Reachable models" in body
+    assert "Machines" in body
+    assert "machines" in body

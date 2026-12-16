@@ -140,6 +140,7 @@ and connect a local provider to a remote proxy (see the
 - [Getting Started: bridge](doc/getting-started/bridge.md)
 - [User Guide](doc/user/UserGuide.md)
 - [Operations Manual (English)](doc/operations/OperationsManual.md) / [Betriebshandbuch (Deutsch)](doc/operations/Betriebshandbuch.md)
+- [Security: CVD policy](doc/security/cvd-policy.md), [CRA compliance check](doc/security/cra-compliance-check.md) + full EU CRA artefact set in [`doc/security/`](doc/security/) (Task #0039/#0040)
 - API contract: [`openapi/roxyllm.yaml`](openapi/roxyllm.yaml) (OpenAPI 3.1, contract-first)
 
 ## Reference
@@ -222,6 +223,10 @@ OpenAPI contract).
   https://opencode.ai/config.json`): the proxy baseURL, the client's own proxy
   key, and all models of the account with their parameters (modalities,
   attachment, context/output limits) plus a default `model` entry.
+- `GET /.well-known/security.txt` (alias `/security.txt`) - the operator's
+  RFC 9116 vulnerability disclosure contact, served from the
+  `LLMPROXY_SECURITY_*` environment (docker-compose.yml / `.env`, Task
+  #0040); no authentication, 404 when no contact is configured.
 
 The Web interface (web port) additionally serves the operator surface: the
 Web UI routes (`GET /` and `GET /ui` serve the self-contained page; in
@@ -247,7 +252,8 @@ docker compose up -d --build
   storage, port from `LLMPROXY_PORT` (default 8000), web interface port
   from `LLMPROXY_WEB_PORT` (default 8000 = shared-port mode; set a
   different value in `.env` for split-port mode), management token only
-  from `.env` (never in the compose file), resource limits +
+  from `.env` (never in the compose file), the `LLMPROXY_SECURITY_*`
+  security.txt fields from `.env` (Task #0040), resource limits +
   `no-new-privileges`.
 - `dockerize.sh` - generic multi-arch build & publish (MAInu BeST).
 

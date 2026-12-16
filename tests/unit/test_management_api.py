@@ -449,6 +449,64 @@ def test_account_crud_and_selection(environment) -> None:
     assert client.get(f"/api/v1/accounts/{account['id']}", headers=headers).status_code == 404
 
 
+# --- Task #0044 (ADR-0005): account alias bindings via the selection endpoint ------
+
+
+def test_account_alias_targets_selection_round_trip(environment) -> None:
+    client = environment.client
+    headers = _operator()
+    provider = _register_provider(client, headers, provider_type="vllm")
+    account = _create_account(client, headers)
+    target = f"{provider['id']}/llama3"
+
+    # Explicit alias_targets REPLACE the bindings; the response carries them.
+    updated = client.put(
+        f"/api/v1/accounts/{account['id']}/selection",
+        headers=headers,
+        json={"provider_ids": [provider["id"]], "alias_targets": {"coder": target}},
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["alias_targets"] == {"coder": target}
+
+    # The listing carries the binding too (AccountPublic.alias_targets).
+    listed = client.get("/api/v1/accounts", headers=headers).json()
+    assert listed[0]["alias_targets"] == {"coder": target}
+
+    # null keeps the current bindings (still reachable under the selection).
+    kept = client.put(
+        f"/api/v1/accounts/{account['id']}/selection",
+        headers=headers,
+        json={"alias_targets": None},
+    )
+    assert kept.status_code == 200
+    assert kept.json()["alias_targets"] == {"coder": target}
+
+    # A binding outside the new selection -> 400 (validated at the boundary).
+    bad = client.put(
+        f"/api/v1/accounts/{account['id']}/selection",
+        headers=headers,
+        json={"provider_ids": [], "alias_targets": {"coder": target}},
+    )
+    assert bad.status_code == 400
+
+    # A malformed binding (no <provider_id>/<model_id>) -> 400.
+    malformed = client.put(
+        f"/api/v1/accounts/{account['id']}/selection",
+        headers=headers,
+        json={"provider_ids": [provider["id"]], "alias_targets": {"coder": "no-slash"}},
+    )
+    assert malformed.status_code == 400
+
+    # A selection change without alias_targets DROPS the unreachable ones.
+    dropped = client.put(
+        f"/api/v1/accounts/{account['id']}/selection",
+        headers=headers,
+        json={"provider_ids": []},
+    )
+    assert dropped.status_code == 200
+    assert dropped.json()["alias_targets"] == {}
+
+
 # --- REQ-003/REQ-004: proxy key add / revoke / list, one-time delivery --------------
 
 

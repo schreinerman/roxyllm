@@ -16,7 +16,10 @@ Security design (HARD-001, HARD-003, REQ-100):
   accepted too and resolves to the UNIQUE model with that model id - or
   with one of its operator-defined aliases (Task #0032) - inside the
   account's selection (Task #0019, ADR-0004) - HARD-004 still
-  applies: only reachable models resolve. Ambiguous names answer 400
+  applies: only reachable models resolve. An account-level alias binding
+  (``Account.alias_targets``, Task #0044, ADR-0005) resolves a bound name
+  to its bound model even when several reachable models share the name.
+  Ambiguous names without a binding answer 400
   with the full references; unknown names answer 403 like any
   unreachable model (no existence oracle).
 - Error messages never contain credentials or provider response bodies.
@@ -217,14 +220,28 @@ class RequestForwarder:
 
         Task #0019 / ADR-0004: clients (e.g. OpenCode with the openconfig
         export) send the bare model id. Task #0032: a bare name may also
-        be an operator-defined ALIAS of a model. The name resolves only
-        inside the account's selection (HARD-004 stays in force): exactly
-        one matching model forwards; no match answers like any unreachable
-        model (403, no existence oracle, STD-001); several matches (the
-        same name on several reachable models) answer 400 listing the
-        account's own full references - the client can already see them
-        via ``GET /v1/models``, so nothing leaks (HARD-003/STD-001).
+        be an operator-defined ALIAS of a model. Task #0044 / ADR-0005: an
+        account-level BINDING (``Account.alias_targets``) wins over
+        everything - a bound name resolves to its bound model even when
+        several reachable models share the name.
+
+        The name resolves only inside the account's selection (HARD-004
+        stays in force): exactly one matching model forwards; no match
+        answers like any unreachable model (403, no existence oracle,
+        STD-001); several matches (the same name on several reachable
+        models, and no binding) answer 400 listing the account's own full
+        references - the client can already see them via ``GET /v1/models``,
+        so nothing leaks (HARD-003/STD-001).
         """
+        bound = account.alias_targets.get(name)
+        if bound is not None:
+            provider_id, _, model_id = bound.partition("/")
+            if account.allows(provider_id, bound):
+                return provider_id, model_id
+            # The binding points outside the selection (only possible when
+            # the selection changed underneath a kept binding): answer like
+            # any unreachable model - no existence oracle.
+            raise ModelNotReachable("model is not reachable for this account")
         matches = [
             model
             for model in self._providers.config.list_models()

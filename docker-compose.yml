@@ -27,6 +27,20 @@ services:
       # NOTE: LLMPROXY_PORT is deliberately NOT passed into the container -
       # it is the published HOST port; the container side stays 8000.
       LLMPROXY_WEB_PORT: ${LLMPROXY_WEB_PORT:-8000}
+      # Task #0040 (EU CRA Art. 13 / RFC 9116): the operator supplies the
+      # fields of the security.txt served at /.well-known/security.txt
+      # (alias /security.txt) through the .env file. LLMPROXY_SECURITY_CONTACT
+      # is REQUIRED (mailto:/https:/callto: URI); without it the endpoint
+      # answers 404 - RoxyLLM never invents disclosure data. The
+      # manufacturer's CVD for the RoxyLLM product itself is
+      # doc/security/cvd-policy.md (info@io-expert.com).
+      LLMPROXY_SECURITY_CONTACT: ${LLMPROXY_SECURITY_CONTACT:-}
+      LLMPROXY_SECURITY_EXPIRES: ${LLMPROXY_SECURITY_EXPIRES:-}
+      LLMPROXY_SECURITY_ENCRYPTION: ${LLMPROXY_SECURITY_ENCRYPTION:-}
+      LLMPROXY_SECURITY_POLICY: ${LLMPROXY_SECURITY_POLICY:-}
+      LLMPROXY_SECURITY_ACKNOWLEDGMENTS: ${LLMPROXY_SECURITY_ACKNOWLEDGMENTS:-}
+      LLMPROXY_SECURITY_CANONICAL: ${LLMPROXY_SECURITY_CANONICAL:-}
+      LLMPROXY_SECURITY_LANGUAGES: ${LLMPROXY_SECURITY_LANGUAGES:-}
     ports:
       - "${LLMPROXY_PORT:-8000}:8000"
       # Split-port mode (Task #0035): e.g. LLMPROXY_WEB_PORT=8080 in .env

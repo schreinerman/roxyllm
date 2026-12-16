@@ -60,6 +60,26 @@ conventions when extending the UI or adding preview control (Task #0013).
   (`PROVIDER_TYPES`: omlx, ollama, mtplx, vmlx, llama-cpp, lm-studio,
   vllm); the adapter registry stays extensible via CLI/API for custom types.
 
+## Status page - token backward paths and machines (Task #0038)
+
+- Clicking a TOKEN (or account) node highlights its COMPLETE backward
+  path, not just the direct neighbours: token -> account -> the account's
+  providers -> the models reachable through `Account.allows` (HARD-004
+  semantics, mirrored client-side in `accountAllows`). The reachable-model
+  edges (dashed `reaches`) are drawn for the account behind the selected
+  token/account only (they would clutter the default view). Implemented as
+  `pathHighlight()` in `index.html`; an edge is highlighted when BOTH of
+  its endpoints are on the path.
+- `StatusKey` carries a `machines` list (contract-first, P-002): the
+  machines seen on the token within the activity window, newest first,
+  each as `{machine_id, last_seen}`. `machine_id` is an ANONYMIZED 8-hex
+  prefix of the SHA-256 client fingerprint (`ClientActivityTracker
+  .machines()`, `MACHINE_ID_LENGTH`) - the raw fingerprint, the
+  User-Agent and the source address stay private (extension of the
+  Task #0020 counts-only decision, explicitly requested by Task #0038:
+  "which machines are used"). The detail panel lists the reachable
+  models and the machines; length(`machines`) == `clients_active` always.
+
 ## Testing and verification
 
 - Automated: `tests/unit/test_webui.py` (UI served, shell carries no

@@ -96,23 +96,72 @@ class AccountService:
         *,
         provider_ids: list[str] | None = None,
         model_refs: list[str] | None = None,
+        alias_targets: dict[str, str] | None = None,
     ) -> Account:
         """Replace the account's provider/model selection (REQ-004).
 
         Only the given lists are replaced; ``None`` keeps the current
         value. The new selection is validated before it is stored.
+
+        ``alias_targets`` (Task #0044, ADR-0005) binds an ambiguous bare
+        name to one ``<provider_id>/<model_id>``:
+
+        - an explicit map REPLACES the bindings; every bound model must be
+          reachable under the new selection (``AccountError`` otherwise -
+          STD-001 boundary check, HARD-004 stays in force);
+        - ``None`` keeps the current bindings and DROPS the ones the new
+          selection makes unreachable (a binding to a deselected model
+          would otherwise route requests to a model the account may not
+          use - fail secure, no stale operator data).
         """
         account = self._require_account(account_id)
         new_provider_ids = account.provider_ids if provider_ids is None else list(provider_ids)
         new_model_refs = account.model_refs if model_refs is None else list(model_refs)
         self._validate_selection(new_provider_ids, new_model_refs)
-        updated = account.model_copy(update={
-            "provider_ids": new_provider_ids,
-            "model_refs": new_model_refs,
-        })
+        if alias_targets is None:
+            new_alias_targets = dict(account.alias_targets)
+        else:
+            new_alias_targets = dict(alias_targets)
+        # Constructing the Account runs the boundary validation (format of
+        # every alias binding, STD-001); malformed values raise here.
+        try:
+            updated = Account(
+                id=account.id,
+                name=account.name,
+                provider_ids=new_provider_ids,
+                model_refs=new_model_refs,
+                alias_targets=new_alias_targets,
+            )
+        except ValueError as exc:
+            raise AccountError(f"invalid alias_targets: {exc}") from exc
+        self._apply_alias_target_reachability(updated, explicit=alias_targets is not None)
         # Update in place: the proxy keys bound to the account survive the
         # selection change (remove+add would cascade-delete them).
         return self.config.update_account(updated)
+
+    def _apply_alias_target_reachability(self, account: Account, *, explicit: bool) -> None:
+        """Enforce HARD-004 on the account's alias bindings (Task #0044).
+
+        An explicitly given binding must point at a model the account
+        reaches under the new selection, otherwise ``AccountError`` (the
+        operator cannot bind an unreachable model - STD-001). A KEPT
+        binding (``explicit=False``) that the new selection makes
+        unreachable is DROPPED - fail secure: a stale binding must never
+        route a request to a model outside the account's selection.
+        """
+        stale: list[str] = []
+        for name, target in account.alias_targets.items():
+            provider_id, _, model_id = target.partition("/")
+            if account.allows(provider_id, target):
+                continue
+            if explicit:
+                raise AccountError(
+                    f"alias target '{target}' for alias '{name}' is not "
+                    "reachable under the new selection"
+                )
+            stale.append(name)
+        for name in stale:
+            del account.alias_targets[name]
 
     def remove_account(self, account_id: str) -> bool:
         """Remove an account; its proxy key records cascade-delete."""

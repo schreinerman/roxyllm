@@ -96,6 +96,67 @@ def test_set_selection_rejects_unknown_provider(service: AccountService) -> None
         service.set_selection(account.id, provider_ids=["missing"])
 
 
+# --- Alias bindings (Task #0044, ADR-0005) ------------------------------------------
+
+
+def test_set_selection_stores_alias_targets(service: AccountService, provider: Provider) -> None:
+    account = service.create_account("team-a", provider_ids=[provider.id])
+    target = f"{provider.id}/llama3"
+    updated = service.set_selection(account.id, alias_targets={"coder": target})
+    assert updated.alias_targets == {"coder": target}
+    # The binding survives a read back from the store.
+    assert service.get_account(account.id).alias_targets == {"coder": target}
+
+
+def test_set_selection_rejects_malformed_alias_target(
+    service: AccountService, provider: Provider
+) -> None:
+    account = service.create_account("team-a", provider_ids=[provider.id])
+    with pytest.raises(AccountError, match="invalid alias_targets"):
+        service.set_selection(account.id, alias_targets={"coder": "no-slash-here"})
+
+
+def test_set_selection_rejects_unreachable_alias_target(
+    service: AccountService, provider: Provider
+) -> None:
+    """An explicit binding must be reachable under the NEW selection."""
+    account = service.create_account(
+        "team-a", provider_ids=[provider.id], model_refs=[f"{provider.id}/llama3"]
+    )
+    # llama3 is selected; mistral is on the same (selected) provider but
+    # not in model_refs -> not reachable -> 400-class error at the boundary.
+    with pytest.raises(AccountError, match="not reachable"):
+        service.set_selection(
+            account.id, alias_targets={"coder": f"{provider.id}/mistral"}
+        )
+
+
+def test_set_selection_rejects_binding_for_unselected_provider(
+    service: AccountService, provider: Provider
+) -> None:
+    account = service.create_account("team-a")  # no providers selected
+    with pytest.raises(AccountError, match="not reachable"):
+        service.set_selection(
+            account.id, alias_targets={"coder": f"{provider.id}/llama3"}
+        )
+
+
+def test_set_selection_keeps_and_prunes_alias_targets(
+    service: AccountService, provider: Provider
+) -> None:
+    """null keeps the bindings; a selection change drops unreachable ones."""
+    account = service.create_account("team-a", provider_ids=[provider.id])
+    target = f"{provider.id}/llama3"
+    service.set_selection(account.id, alias_targets={"coder": target})
+    # Selection change WITHOUT alias_targets keeps the reachable binding.
+    updated = service.set_selection(account.id, model_refs=[target])
+    assert updated.alias_targets == {"coder": target}
+    # Deselecting the provider makes the binding unreachable -> dropped
+    # (fail secure: a stale binding must never route outside the selection).
+    updated = service.set_selection(account.id, provider_ids=[])
+    assert updated.alias_targets == {}
+
+
 def test_remove_account_revokes_keys(service: AccountService) -> None:
     account = service.create_account("team-a")
     key = service.create_proxy_key(account.id)

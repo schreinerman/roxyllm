@@ -276,6 +276,20 @@ def test_ui_has_bridges_section(environment) -> None:
     assert MANAGEMENT_TOKEN not in body
 
 
+def test_ui_accounts_grouped_with_alias_bindings(environment) -> None:
+    """Task #0044: the account editor groups models by provider, lists
+    aliases and offers the ambiguous-name drop-downs wired into the
+    selection endpoint (``alias_targets``). The shell still carries no
+    data and no secrets (HARD-002)."""
+    body = environment.client.get("/ui").text
+    assert "model-group" in body          # per-provider model groups
+    assert "renderAccountAliases" in body  # ambiguous-name re-evaluation
+    assert "alias-target" in body          # the drop-downs
+    assert "alias_targets" in body         # saved with the selection PUT
+    assert "alias: " in body               # alias badge on the checkboxes
+    assert MANAGEMENT_TOKEN not in body
+
+
 def test_ui_bridges_flow_smoke(environment, caplog) -> None:
     """Task #0031: the endpoints behind the Bridges section work end to end:
     create (one-time delivery) -> list (no token material, live status) ->

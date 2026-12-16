@@ -81,6 +81,13 @@
   .checks { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 6px 0; }
   .checks label { display: flex; align-items: center; gap: 6px; margin: 0;
                   color: var(--text); font-size: 14px; }
+  /* Account model selection grouped by provider (Task #0044). */
+  .model-group { border-left: 3px solid var(--border); padding: 2px 0 2px 12px;
+                 margin: 8px 0; }
+  .model-group .group-head { font-size: 14px; margin-bottom: 2px; }
+  .alias-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
+               margin-top: 6px; }
+  .alias-row select { max-width: 460px; }
   .keypanel { border: 1px solid var(--warn); border-radius: 8px; padding: 12px 14px;
               margin-top: 12px; background: rgba(217, 161, 60, 0.08); }
   .keypanel .row { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
@@ -187,7 +194,9 @@
     <h2>Accounts</h2>
     <p class="hint">An account binds a provider/model selection; proxy keys
     belong to an account and only reach what the account selects (HARD-004).
-    An empty selection reaches nothing.</p>
+    An empty selection reaches nothing. Models are grouped by provider and
+    show their aliases; when several selected models share a name, pick the
+    provider + model that name routes to (Task #0044).</p>
     <form id="account-form" class="row">
       <div>
         <label for="a-name">Account name</label>
@@ -263,10 +272,12 @@
   <section id="status-page" hidden>
     <h2>Status</h2>
     <p class="hint">Live connection map: which tokens, accounts, models and
-    providers are connected. Click a node to highlight its connections,
-    drag nodes to rearrange. The page refreshes automatically every few
-    seconds and updates as soon as the configuration changes - also when
-    the change was made by the CLI in another process.</p>
+    providers are connected. Click a token to highlight its complete
+    backward path (account, providers, reachable models) and see the
+    machines connected to it; click any node to highlight its
+    connections, drag nodes to rearrange. The page refreshes automatically
+    every few seconds and updates as soon as the configuration changes -
+    also when the change was made by the CLI in another process.</p>
     <div id="status-meta" class="mono"></div>
     <div id="graph-wrap"><svg id="graph"></svg></div>
     <div class="legend">
@@ -388,9 +399,15 @@ async function login() {
 /* --- Rendering --------------------------------------------------------- */
 
 function modelRefCheckbox(provider, model, checked) {
+  // Alias badge (Task #0044): the bare names a request may use for this
+  // model - shown right at the selection so the operator sees them.
   return '<label><input type="checkbox" class="sel-model" value="' + esc(model.ref) +
     '" data-provider="' + esc(provider.id) + '"' + (checked ? " checked" : "") + "> " +
-    esc(model.display_name || model.ref) + "</label>";
+    esc(model.display_name || model.ref) +
+    (model.aliases && model.aliases.length
+      ? ' <span class="badge">alias: ' + esc(model.aliases.join(", ")) + "</span>"
+      : "") +
+    "</label>";
 }
 
 async function loadModels(providerId) {
@@ -538,6 +555,59 @@ function renderParamForm(td, provider, m) {
   });
 }
 
+/* Task #0044: ambiguous name bindings. When several models reachable by
+   the account's CURRENT checkbox selection share a bare name (model id
+   or alias), a chat request with that name would answer 400. Render one
+   drop-down per ambiguous name so the operator picks the provider +
+   model it routes to (Account.alias_targets, ADR-0005). Re-evaluated on
+   every selection change; the saved bindings pre-select their option. */
+function renderAccountAliases(card, account) {
+  const area = card.querySelector(".alias-area");
+  if (!area) return;
+  const providerIds = Array.from(card.querySelectorAll(".sel-provider:checked"))
+    .map((el) => el.value);
+  const modelRefs = Array.from(card.querySelectorAll(".sel-model:checked"))
+    .map((el) => el.value);
+  // Reachable candidates mirror Account.allows (HARD-004): provider
+  // selected AND (no explicit model selection OR the ref is selected).
+  const candidates = [];
+  for (const p of state.providers) {
+    if (!providerIds.includes(p.id)) continue;
+    for (const m of (state.modelsByProvider[p.id] || [])) {
+      if (!modelRefs.length || modelRefs.includes(m.ref)) candidates.push({ provider: p, model: m });
+    }
+  }
+  // Map every bare name (model id + aliases) to the candidates matching it.
+  const byName = {};
+  for (const c of candidates) {
+    for (const name of [c.model.model_id].concat(c.model.aliases || [])) {
+      (byName[name] = byName[name] || []).push(c);
+    }
+  }
+  const ambiguous = Object.keys(byName).filter((n) => byName[n].length > 1).sort();
+  if (!ambiguous.length) {
+    area.innerHTML = "";
+    return;
+  }
+  let html = '<div style="margin-top:10px"><strong>Ambiguous names</strong> ' +
+    '<span class="muted">- several selected models share a name. Pick the ' +
+    "provider + model a request using the name routes to " +
+    "(without a pick such a request answers 400):</span></div>";
+  for (const name of ambiguous) {
+    const current = (account.alias_targets || {})[name] || "";
+    html += '<div class="alias-row"><code class="mono">' + esc(name) + "</code>" +
+      '<select class="alias-target" data-alias="' + esc(name) + '" ' +
+      'aria-label="Model for the name ' + esc(name) + '">' +
+      '<option value="">(ambiguous - requests answer 400)</option>' +
+      byName[name].map((c) =>
+        '<option value="' + esc(c.model.ref) + '"' +
+        (c.model.ref === current ? " selected" : "") + ">" +
+        esc(c.provider.name) + " / " + esc(c.model.model_id) + "</option>").join("") +
+      "</select></div>";
+  }
+  area.innerHTML = html;
+}
+
 function renderAccounts() {
   const root = $("account-list");
   if (!state.accounts.length) {
@@ -550,14 +620,22 @@ function renderAccounts() {
     card.className = "card";
     const selProviders = new Set(a.provider_ids);
     const selModels = new Set(a.model_refs);
-    // Model checkboxes for ALL providers (a model is only reachable when
-    // its provider is selected as well - enforced server-side, HARD-004).
-    let modelChecks = "";
+    // Model checkboxes GROUPED by provider (Task #0044): each provider is
+    // a labelled group so the operator sees which model comes from where.
+    // A model is only reachable when its provider is selected as well -
+    // enforced server-side, HARD-004.
+    let modelGroups = "";
     for (const p of state.providers) {
       const models = state.modelsByProvider[p.id] || [];
-      modelChecks += models.length
-        ? models.map((m) => modelRefCheckbox(p, m, selModels.has(m.ref))).join("")
-        : '<span class="muted">' + esc(p.name) + ": no models scanned yet</span>";
+      modelGroups +=
+        '<div class="model-group"><div class="group-head"><strong>' + esc(p.name) +
+        '</strong> <span class="badge">' + esc(p.type) + '</span> ' +
+        '<span class="muted mono">' + esc(p.id) + "</span></div>" +
+        '<div class="checks">' +
+        (models.length
+          ? models.map((m) => modelRefCheckbox(p, m, selModels.has(m.ref))).join("")
+          : '<span class="muted">no models scanned yet</span>') +
+        "</div></div>";
     }
     card.innerHTML =
       "<h4>" + esc(a.name) + ' <span class="muted mono">' + esc(a.id) + "</span></h4>" +
@@ -566,19 +644,37 @@ function renderAccounts() {
         '<label><input type="checkbox" class="sel-provider" value="' + esc(p.id) + '"' +
         (selProviders.has(p.id) ? " checked" : "") + "> " + esc(p.name) + "</label>").join("") +
       "</div></div>" +
-      '<div style="margin:6px 0"><strong>Models</strong><div class="checks">' +
-      (modelChecks || '<span class="muted">select providers first</span>') + "</div></div>" +
+      '<div style="margin:6px 0"><strong>Models</strong> ' +
+      '<span class="muted">(grouped by provider)</span></div>' +
+      (modelGroups || '<span class="muted">register a provider and scan its models first</span>') +
+      '<div class="alias-area"></div>' +
       '<div class="actions">' +
       '<button class="small" data-act="save">Save selection</button>' +
       '<button class="small danger" data-act="remove">Delete account</button></div>';
+    // Re-evaluate the ambiguous-name drop-downs on every selection change
+    // (only the alias area re-renders - the checkbox state is kept).
+    card.addEventListener("change", (e) => {
+      if (e.target.classList && (e.target.classList.contains("sel-provider") ||
+          e.target.classList.contains("sel-model"))) {
+        renderAccountAliases(card, a);
+      }
+    });
+    renderAccountAliases(card, a);
     card.querySelector('[data-act=save]').addEventListener("click", async () => {
       const providerIds = Array.from(card.querySelectorAll(".sel-provider:checked"))
         .map((el) => el.value);
       const modelRefs = Array.from(card.querySelectorAll(".sel-model:checked"))
         .map((el) => el.value);
+      // Alias bindings (Task #0044): only the picks; the placeholder
+      // ("ambiguous") and untouched rows send nothing. An explicit map
+      // REPLACES the stored bindings server-side.
+      const aliasTargets = {};
+      card.querySelectorAll(".alias-target").forEach((sel) => {
+        if (sel.value) aliasTargets[sel.dataset.alias] = sel.value;
+      });
       try {
         await api("PUT", "/api/v1/accounts/" + encodeURIComponent(a.id) + "/selection",
-          { provider_ids: providerIds, model_refs: modelRefs });
+          { provider_ids: providerIds, model_refs: modelRefs, alias_targets: aliasTargets });
         await refreshAll();
         setStatus("selection saved for " + a.name, "ok");
       } catch (err) { setStatus("save failed: " + err.message, "err"); }
@@ -819,20 +915,57 @@ function graphData(data) {
     for (const pid of a.provider_ids) edges.push({ from: "a:" + a.id, to: "p:" + pid, kind: "selects" });
   }
   for (const k of data.keys) edges.push({ from: "k:" + k.key_id, to: "a:" + k.account_id, kind: "uses" });
-  // Reachable-model edges are drawn only for the selected account (they
-  // would clutter the default view): dashed account -> model lines.
+  // Reachable-model edges are drawn for the account behind the selected
+  // node when it is a token or an account (they would clutter the
+  // default view): dashed account -> model lines. Clicking a token thus
+  // shows its COMPLETE backward path: token -> account -> providers ->
+  // reachable models (Task #0038).
+  let pathAccount = null;
   if (state.selectedNode && state.selectedNode.startsWith("a:")) {
-    const acc = data.accounts.find((a) => "a:" + a.id === state.selectedNode);
-    if (acc) {
-      for (const m of data.models) {
-        if (acc.provider_ids.includes(m.provider_id) &&
-            (!acc.model_refs.length || acc.model_refs.includes(m.ref))) {
-          edges.push({ from: "a:" + acc.id, to: "m:" + m.ref, kind: "reaches" });
-        }
+    pathAccount = data.accounts.find((a) => "a:" + a.id === state.selectedNode);
+  } else if (state.selectedNode && state.selectedNode.startsWith("k:")) {
+    const key = data.keys.find((k) => "k:" + k.key_id === state.selectedNode);
+    if (key) pathAccount = data.accounts.find((a) => a.id === key.account_id);
+  }
+  if (pathAccount) {
+    for (const m of data.models) {
+      if (accountAllows(pathAccount, m)) {
+        edges.push({ from: "a:" + pathAccount.id, to: "m:" + m.ref, kind: "reaches" });
       }
     }
   }
   return { nodes, edges };
+}
+
+/* The COMPLETE backward path of the selected node (Task #0038):
+   - token: token -> its account -> the account's providers -> the
+     models reachable through the account;
+   - account: account -> its providers -> reachable models;
+   - any other node: the node plus its direct neighbours. */
+function pathHighlight(data, edges) {
+  if (!state.selectedNode) return null;
+  const set = new Set([state.selectedNode]);
+  let account = null;
+  if (state.selectedNode.startsWith("k:")) {
+    const key = data.keys.find((k) => "k:" + k.key_id === state.selectedNode);
+    if (!key) return null;
+    account = data.accounts.find((a) => a.id === key.account_id);
+    set.add("a:" + key.account_id);
+  } else if (state.selectedNode.startsWith("a:")) {
+    account = data.accounts.find((a) => "a:" + a.id === state.selectedNode);
+  }
+  if (account) {
+    for (const pid of account.provider_ids) set.add("p:" + pid);
+    for (const m of data.models) {
+      if (accountAllows(account, m)) set.add("m:" + m.ref);
+    }
+    return set;
+  }
+  for (const e of edges) {
+    if (e.from === state.selectedNode) set.add(e.to);
+    if (e.to === state.selectedNode) set.add(e.from);
+  }
+  return set;
 }
 
 function layoutPositions(nodes) {
@@ -869,15 +1002,14 @@ function renderGraph(data) {
   svg.setAttribute("width", SVG_W);
   svg.setAttribute("height", height);
 
-  // Highlight set: the selected node plus its direct neighbours.
-  let highlight = null;
-  if (state.selectedNode && nodes.some((n) => n.id === state.selectedNode)) {
-    highlight = new Set([state.selectedNode]);
-    for (const e of edges) {
-      if (e.from === state.selectedNode) highlight.add(e.to);
-      if (e.to === state.selectedNode) highlight.add(e.from);
-    }
-  }
+  // Highlight set: the selected node plus its COMPLETE backward path
+  // (token/account -> providers -> reachable models, Task #0038);
+  // every other node is dimmed. (A stale selection whose node is gone
+  // highlights nothing.)
+  const highlight =
+    state.selectedNode && nodes.some((n) => n.id === state.selectedNode)
+      ? pathHighlight(data, edges)
+      : null;
 
   let out = "";
   for (let c = 0; c < 4; c++) {
@@ -889,8 +1021,9 @@ function renderGraph(data) {
     const sx = from.x + NODE_W, sy = from.y + NODE_H / 2;
     const tx = to.x, ty = to.y + NODE_H / 2;
     const dx = Math.max(30, Math.abs(tx - sx) / 2);
+    const onPath = highlight && highlight.has(e.from) && highlight.has(e.to);
     const cls = "edge " + e.kind +
-      (highlight ? (e.from === state.selectedNode || e.to === state.selectedNode ? " hl" : " dim") : "");
+      (highlight ? (onPath ? " hl" : " dim") : "");
     out += '<path class="' + cls + '" d="M ' + sx + " " + sy + " C " + (sx + dx) + " " + sy +
       ", " + (tx - dx) + " " + ty + ", " + tx + " " + ty + '"/>';
   }
@@ -943,11 +1076,28 @@ function renderNodeDetail(data, nodes) {
   } else {
     const k = data.keys.find((x) => "k:" + x.key_id === node.id);
     const acc = data.accounts.find((a) => a.id === k.account_id);
+    // Complete backward path (Task #0038): the models reachable through
+    // the token's account and the machines connected to the token.
+    const reachable = acc ? data.models.filter((m) => accountAllows(acc, m)) : [];
+    const machines = k.machines || [];
     html = "<h4>Token endpoint: " + esc(k.label || k.key_id) + "</h4><div class=\"muted\">account " +
       esc(acc ? acc.name : k.account_id) + " - <strong>" + k.clients_active +
       " client(s) connected</strong> (activity window " + data.clients.window_seconds +
       " s) - " + k.requests_total + " request(s) total - last seen " +
       (k.last_seen ? esc(new Date(k.last_seen).toLocaleString()) : "never") + "</div>";
+    html += "<div class=\"muted\" style=\"margin-top:6px\"><strong>Reachable models</strong> (" +
+      reachable.length + "): " +
+      (reachable.length
+        ? esc(reachable.map((m) => m.display_name || m.model_id).join(", "))
+        : "none - the account selects no reachable model") + "</div>";
+    html += "<div class=\"muted\" style=\"margin-top:6px\"><strong>Machines</strong> (" +
+      machines.length + "): " +
+      (machines.length
+        ? esc(machines.map((mc) => mc.machine_id + " (last seen " +
+            new Date(mc.last_seen).toLocaleString() + ")").join(" | "))
+        : "no client seen within the window") +
+      " <span class=\"hint\">- anonymized machine ids (one-way hash of " +
+      "User-Agent + source address)</span></div>";
   }
   panel.innerHTML = html;
 }

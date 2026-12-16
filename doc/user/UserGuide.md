@@ -84,7 +84,10 @@ With the Web UI you can:
   exactly once, with a ready-to-copy `roxyllm bridge ...` command), list with
   live online/offline status, revoke,
 - watch the status page (providers, models, accounts, keys, live bridge
-  connections, per-token client activity),
+  connections, per-token client activity) - clicking a token highlights
+  its complete backward path (account, providers, reachable models) and
+  lists the reachable models and the anonymized machine ids connected
+  to it (Task #0038),
 - download `openconfig.json`.
 
 ## 5 CLI Walkthrough (proxy / management)
@@ -114,6 +117,15 @@ roxyllm proxy account add --name team-a --provider-id <provider_id>
 #    providers; with --model-ref <provider_id>/<model_id> (repeatable) it
 #    reaches only those; an EMPTY selection reaches NOTHING.
 roxyllm proxy account select <account_id> --provider-id <provider_id> ...
+
+#    In the Web UI (Accounts section) the model checkboxes are GROUPED by
+#    provider and show each model's aliases. When several selected models
+#    share a name (the same alias on two models), an "Ambiguous names"
+#    drop-down appears per name: pick the provider + model the name routes
+#    to (Task #0044, ADR-0005). Without a pick, a chat request using that
+#    name answers 400 listing the full references; the binding is stored
+#    with the account selection and only works while the bound model stays
+#    reachable.
 
 # 4. Create a proxy key for the account - printed EXACTLY ONCE:
 roxyllm proxy key add <account_id> --label client-a

@@ -125,3 +125,30 @@ def test_account_allows_model() -> None:
 def test_account_rejects_empty_name() -> None:
     with pytest.raises(ValidationError):
         Account(name="")
+
+
+# --- Account alias bindings (Task #0044, ADR-0005) ---------------------------------
+
+
+def test_account_alias_targets_default_to_empty() -> None:
+    account = Account(name="team-a")
+    assert account.alias_targets == {}
+
+
+def test_account_alias_target_accepts_valid_binding() -> None:
+    account = Account(name="team-a", alias_targets={"coder": "prov-1/qwen3"})
+    assert account.alias_targets == {"coder": "prov-1/qwen3"}
+
+
+def test_account_alias_target_rejects_malformed_reference() -> None:
+    with pytest.raises(ValidationError, match="provider_id>/<model_id>"):
+        Account(name="team-a", alias_targets={"coder": "no-slash-here"})
+    with pytest.raises(ValidationError, match="provider_id>/<model_id>"):
+        Account(name="team-a", alias_targets={"coder": "prov-1/"})
+
+
+def test_account_alias_name_rejects_slash_and_empty() -> None:
+    with pytest.raises(ValidationError, match="must not contain '/'"):
+        Account(name="team-a", alias_targets={"co/dery": "prov-1/qwen3"})
+    with pytest.raises(ValidationError, match="must not be empty"):
+        Account(name="team-a", alias_targets={"   ": "prov-1/qwen3"})

@@ -9,8 +9,10 @@ clients are connected to the token endpoints.
 Privacy and security design (HARD-003, REQ-100, STD-001):
 
 - A client is identified by a SHA-256 fingerprint of its User-Agent and
-  source address. Only COUNTS ever leave the process - the fingerprint
-  itself is never exposed by any endpoint, logged, or returned.
+  source address. Only COUNTS and ANONYMIZED machine ids (a truncated
+  prefix of the fingerprint - Task #0038) ever leave the process; the
+  raw fingerprint, the User-Agent and the source address are never
+  exposed, logged, or returned.
 - No key material is ever stored here: the tracker is keyed by the key
   ID (a record id), never by the key hash or the plaintext key.
 - In-memory only, pruned to a recency window (default 300 s): a client
@@ -30,6 +32,10 @@ from datetime import datetime, timezone
 
 #: A client counts as active while it was seen within this many seconds.
 ACTIVITY_WINDOW_SECONDS = 300.0
+
+#: Length (hex characters) of the ANONYMIZED machine id exposed by the
+#: status page (Task #0038) - a prefix of the one-way fingerprint.
+MACHINE_ID_LENGTH = 8
 
 
 @dataclass
@@ -106,6 +112,32 @@ class ClientActivityTracker:
                 "requests_total": activity.requests_total,
                 "last_seen": last_seen,
             }
+
+    def machines(self, key_id: str, now: float | None = None) -> list[dict]:
+        """Machines (distinct clients) seen on one token endpoint, newest first.
+
+        Returns ``[{"machine_id": ..., "last_seen": ...}]`` for every
+        client within the window (Task #0038). ``machine_id`` is a
+        truncated prefix of the SHA-256 fingerprint - a one-way,
+        anonymized label; the raw fingerprint, the User-Agent and the
+        source address are never exposed (privacy design of Task
+        #0020, extended by Task #0038).
+        """
+        moment = time.time() if now is None else now
+        with self._lock:
+            self._prune_locked(moment)
+            activity = self._data.get(key_id)
+            if activity is None:
+                return []
+            entries = [
+                {
+                    "machine_id": fingerprint[:MACHINE_ID_LENGTH],
+                    "last_seen": datetime.fromtimestamp(seen, tz=timezone.utc),
+                }
+                for fingerprint, seen in activity.clients.items()
+            ]
+        entries.sort(key=lambda entry: entry["last_seen"], reverse=True)
+        return entries
 
     def active_total(self, now: float | None = None) -> int:
         """Distinct active clients over all token endpoints (sum of counts).

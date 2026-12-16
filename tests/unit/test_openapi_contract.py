@@ -62,8 +62,12 @@ MANAGEMENT_OPERATION_IDS = frozenset(
 #: no configuration data, every read and write goes through the
 #: operator-authenticated ``/api/v1`` API, so they need no authentication
 #: (HARD-002 protects DATA endpoints; all ``/api/v1`` operations stay
-#: bearer-protected).
-UNAUTHENTICATED_PATHS = frozenset({"/health", "/ui", "/", "/webui"})
+#: bearer-protected). The security.txt routes (Task #0040, RFC 9116 /
+#: EU CRA) carry the operator's own public contact data and no proxy
+#: data - same unauthenticated class.
+UNAUTHENTICATED_PATHS = frozenset(
+    {"/health", "/ui", "/", "/webui", "/.well-known/security.txt", "/security.txt"}
+)
 
 
 @pytest.fixture(scope="module")
@@ -178,3 +182,54 @@ def test_webui_webui_path_operation_exists_in_contract_and_app(
     """
     assert "getWebUiAtWebui" in _operation_ids(contract), "getWebUiAtWebui missing in the contract"
     assert "getWebUiAtWebui" in _operation_ids(generated), "getWebUiAtWebui missing in the app"
+
+
+def test_security_txt_operations_exist_in_contract_and_app(
+    contract: dict, generated: dict
+) -> None:
+    """Task #0040: the security.txt routes are contract-first (P-002).
+
+    ``GET /.well-known/security.txt`` (RFC 9116) and its ``/security.txt``
+    alias serve the operator-supplied vulnerability disclosure contact
+    (EU CRA Art. 13); both must appear in the contract AND the app schema.
+    """
+    contract_ids = _operation_ids(contract)
+    generated_ids = _operation_ids(generated)
+    for operation_id in ("getSecurityTxt", "getSecurityTxtAlias"):
+        assert operation_id in contract_ids, f"{operation_id} missing in the contract"
+        assert operation_id in generated_ids, f"{operation_id} missing in the app"
+
+
+def test_status_key_machines_are_contract_first(contract: dict) -> None:
+    """Task #0038: the per-token machine list is contract-first (P-002).
+
+    The contract's ``StatusKey`` declares the ``machines`` array (and the
+    ``StatusMachine`` schema), and the implemented response model carries
+    the same field - contract and code may not drift apart.
+    """
+    from roxyllm.proxy.status import StatusKey
+
+    contract_key = contract["components"]["schemas"]["StatusKey"]
+    assert "machines" in contract_key["properties"]
+    assert "machines" in contract_key["required"]
+    machine = contract["components"]["schemas"]["StatusMachine"]
+    assert set(machine["required"]) == {"machine_id", "last_seen"}
+    assert "machines" in StatusKey.model_fields
+
+
+def test_account_alias_targets_are_contract_first(contract: dict) -> None:
+    """Task #0044 (ADR-0005): alias bindings are contract-first (P-002).
+
+    The contract's ``Account`` schema declares ``alias_targets`` (required,
+    name -> ``<provider_id>/<model_id>``) and the ``AccountSelectionUpdate``
+    accepts it; the implemented models carry the same fields.
+    """
+    from roxyllm.proxy.management import AccountPublic, AccountSelectionUpdate
+
+    account_schema = contract["components"]["schemas"]["Account"]
+    assert "alias_targets" in account_schema["properties"]
+    assert "alias_targets" in account_schema["required"]
+    selection_schema = contract["components"]["schemas"]["AccountSelectionUpdate"]
+    assert "alias_targets" in selection_schema["properties"]
+    assert "alias_targets" in AccountPublic.model_fields
+    assert "alias_targets" in AccountSelectionUpdate.model_fields

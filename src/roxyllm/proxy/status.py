@@ -8,8 +8,10 @@ client activity of every token endpoint.
 Security design (HARD-003, REQ-100): the response models are the
 structural proof - they carry NO key material (never a plaintext key,
 not even the stored hash) and no provider credential (only the
-``credential_set`` boolean). Client identities are only ever exposed as
-COUNTS (the ``ClientActivityTracker`` keeps the fingerprints private).
+``credential_set`` boolean). Client identities are exposed only as
+COUNTS and ANONYMIZED machine ids (a truncated one-way hash of the
+fingerprint - Task #0038); the ``ClientActivityTracker`` keeps the raw
+fingerprints, User-Agents and source addresses private.
 
 The builder calls ``ConfigStore.refresh_if_changed`` first, so the
 snapshot also reflects configuration changes made by the CLI in another
@@ -61,11 +63,26 @@ class StatusAccount(BaseModel):
     model_refs: list[str]
 
 
+class StatusMachine(BaseModel):
+    """One machine (distinct client) of a token endpoint (Task #0038).
+
+    ``machine_id`` is a truncated one-way hash of the client
+    fingerprint - anonymized by construction; the User-Agent and the
+    source address are never exposed.
+    """
+
+    machine_id: str = Field(description="Anonymized machine id (8 hex characters).")
+    last_seen: datetime = Field(
+        description="Last authenticated request from this machine."
+    )
+
+
 class StatusKey(BaseModel):
     """Proxy key token endpoint WITHOUT key material + client activity.
 
     Never the plaintext key and not even the hash (HARD-003) - only the
-    key id, the bound account and the live client counts (Task #0020).
+    key id, the bound account, the live client counts and the (anonymized)
+    machines that used the token within the window (Tasks #0020/#0038).
     """
 
     key_id: str
@@ -79,6 +96,13 @@ class StatusKey(BaseModel):
         description="Authenticated requests seen on this token (server lifetime)."
     )
     last_seen: datetime | None = None
+    machines: list[StatusMachine] = Field(
+        default_factory=list,
+        description=(
+            "The machines seen on this token within the window, newest "
+            "first (Task #0038); length == clients_active."
+        ),
+    )
 
 
 class StatusSnapshot(BaseModel):
@@ -148,6 +172,10 @@ def build_status(
                 clients_active=stats["clients_active"],
                 requests_total=stats["requests_total"],
                 last_seen=stats["last_seen"],
+                machines=[
+                    StatusMachine(machine_id=m["machine_id"], last_seen=m["last_seen"])
+                    for m in activity.machines(record.key_id)
+                ],
             )
         )
 

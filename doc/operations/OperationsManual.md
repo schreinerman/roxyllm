@@ -136,6 +136,7 @@ an automated deployment is included (TBD).
 | `serve --port` | Bind port of the proxy server (client endpoints); environment: `LLMPROXY_PORT` (flag overrides) | `8000` |
 | `serve --web-host` | Bind address of the web interface | `127.0.0.1` (loopback only, secure by default) |
 | `serve --web-port` | Bind port of the web interface; environment: `LLMPROXY_WEB_PORT` (flag overrides); equal to `--port` = shared-port mode (one server, Web UI served at `/webui`, `/` and `/ui` forward there) | `80` |
+| `LLMPROXY_SECURITY_CONTACT` (+ `_EXPIRES`, `_ENCRYPTION`, `_POLICY`, `_ACKNOWLEDGMENTS`, `_CANONICAL`, `_LANGUAGES`) | Fields of the RFC 9116 `security.txt` served at `/.well-known/security.txt` (alias `/security.txt`); docker-compose.yml forwards them from `.env` (Task #0040). `_CONTACT` is required (`mailto:`/`https:`/`callto:` URI); unset/invalid = the endpoint answers 404 | unset (404) |
 
 Provider, account and key configuration does **not** happen through operator
 files but through the CLI (registration writes into the data directory).
@@ -278,9 +279,12 @@ create a new one (chapter 12).
 
 ## 11 Security
 
-- **Authentication:** Every endpoint except `/health` requires
+- **Authentication:** Every DATA endpoint requires
   `Authorization: Bearer <proxy key>`. Missing/wrong key: 401 with a
-  `WWW-Authenticate: Bearer` challenge.
+  `WWW-Authenticate: Bearer` challenge. Unauthenticated exceptions (no
+  data): `/health` (liveness), the Web UI shell routes, and the
+  operator-supplied `/.well-known/security.txt` (public contact data,
+  Task #0040).
 - **Key handling:** Proxy keys are stored only as SHA-256 hashes and compared
   in constant time (`hmac.compare_digest`). Generated keys are printed
   **exactly once** in the terminal at creation (key delivery) and are never
@@ -292,6 +296,14 @@ create a new one (chapter 12).
 - **Account scoping (HARD-004):** A key reaches only the providers and models
   selected inside its account; an empty selection reaches nothing (secure by
   default).
+- **Alias bindings (Task #0044, ADR-0005):** When the same bare name (model
+  id or alias) sits on several reachable models of one account, the account
+  can bind that name to one `<provider_id>/<model_id>`
+  (`Account.alias_targets`, set in the Web UI account editor or via
+  `PUT /api/v1/accounts/{id}/selection`). A binding only works while the
+  bound model stays reachable; a selection change drops bindings that become
+  unreachable (fail secure). Without a binding the request answers 400 with
+  the full references (unchanged behaviour).
 - **File permissions:** Data directory `0700`, files `0600` under POSIX;
   under Windows the profile ACLs apply.
 - **Secure by default:** Bind to loopback only, unless the operator explicitly
@@ -310,6 +322,16 @@ create a new one (chapter 12).
   into logs, error messages or exports - exception: the client's own proxy
   key in the `openconfig.json` export (REQ-100). Bridge frames (including the
   hello with the token) are never logged.
+- **Vulnerability disclosure (EU CRA, Task #0040):** The manufacturer's CVD
+  policy for the RoxyLLM product is `doc/security/cvd-policy.md`
+  (info@io-expert.com). Each deployment must supply its own valid
+  `security.txt`: RoxyLLM serves it at `/.well-known/security.txt`
+  (alias `/security.txt`) from the `LLMPROXY_SECURITY_*` environment
+  (chapter 5); without `LLMPROXY_SECURITY_CONTACT` the endpoint answers
+  404 - RoxyLLM never invents disclosure data. The full CRA artefact set
+  (compliance check, risk assessment, Annex I justification, SBOM policy,
+  secure update policy, EU declaration of conformity draft) lives in
+  `doc/security/`.
 
 ## 12 Troubleshooting
 

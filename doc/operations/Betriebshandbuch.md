@@ -140,6 +140,7 @@ automatisiertes Deployment ist enthalten (TBD).
 | `serve --port` | Bind-Port des Proxy-Servers (Client-Endpunkte); Umgebung: `LLMPROXY_PORT` (das Flag hat Vorrang) | `8000` |
 | `serve --web-host` | Bind-Adresse der Web-Schnittstelle (Task #0016) | `127.0.0.1` (nur Loopback, secure by default) |
 | `serve --web-port` | Bind-Port der Web-Schnittstelle; Umgebung: `LLMPROXY_WEB_PORT` (das Flag hat Vorrang); gleich wie `--port` = Shared-Port-Modus (ein Server, Web-UI unter `/webui`, `/` und `/ui` leiten dorthin weiter) | `80` |
+| `LLMPROXY_SECURITY_CONTACT` (+ `_EXPIRES`, `_ENCRYPTION`, `_POLICY`, `_ACKNOWLEDGMENTS`, `_CANONICAL`, `_LANGUAGES`) | Felder der RFC-9116-`security.txt` unter `/.well-known/security.txt` (Alias `/security.txt`); docker-compose.yml gibt sie aus `.env` weiter (Task #0040). `_CONTACT` ist erforderlich (`mailto:`/`https:`/`callto:`-URI); nicht gesetzt/ungueltig = der Endpunkt antwortet mit 404 | nicht gesetzt (404) |
 
 Provider-, Konto- und Schlüssel-Konfiguration erfolgt **nicht** über Dateien
 des Betriebs, sondern über die CLI (Registrierung schreibt in das
@@ -285,9 +286,12 @@ gesicherten Stand. Plaintext-Proxy-Schlüssel sind **nicht** gespeichert
 
 ## 11 Sicherheit
 
-- **Authentifizierung:** Jeder Endpunkt außer `/health` erfordert
-  `Authorization: Bearer <proxy key>`. Ohne/falschen Schlüssel: 401 mit
-  `WWW-Authenticate: Bearer`-Challenge.
+- **Authentifizierung:** Jeder DATEN-Endpunkt erfordert
+  `Authorization: Bearer <proxy key>`. Ohne/falschen Schluessel: 401 mit
+  `WWW-Authenticate: Bearer`-Challenge. Nicht authentifiziert (ohne
+  Daten): `/health` (Liveness), die Web-UI-Routen und die
+  bereitergestellte `/.well-known/security.txt` (oeffentliche
+  Kontaktdaten, Task #0040).
 - **Schlüssel-Handling:** Proxy-Keys werden nur als SHA-256-Hashes
   gespeichert und in Konstantzeit verglichen (`hmac.compare_digest`).
   Generierte Keys werden bei der Erstellung **genau einmal** im Terminal
@@ -301,6 +305,14 @@ gesicherten Stand. Plaintext-Proxy-Schlüssel sind **nicht** gespeichert
 - **Account-Scoping (HARD-004):** Ein Schlüssel erreicht nur Provider und
   Modelle, die im jeweiligen Konto ausgewählt sind; eine leere Auswahl
   erreicht nichts (secure by default).
+- **Alias-Bindings (Task #0044, ADR-0005):** Teilt ein Name (Model-ID oder
+  Alias) sich auf mehrere erreichbare Modelle eines Kontos, kann das Konto
+  diesen Namen auf ein `<provider_id>/<model_id>` binden
+  (`Account.alias_targets`, gesetzt im Web-UI-Kontoeditor oder per
+  `PUT /api/v1/accounts/{id}/selection`). Ein Binding wirkt nur, solange
+  das gebundene Modell erreichbar bleibt; eine Auswahländerung verwirft
+  Bindings, die unerreichbar werden (fail secure). Ohne Binding antwortet
+  die Anfrage wie bisher mit 400 und nennt die vollständigen Referenzen.
 - **Dateirechte:** Datenverzeichnis `0700`, Dateien `0600` unter POSIX;
   unter Windows greifen die Profil-ACLs.
 - **Secure by default:** Bind nur auf Loopback, solange der Betreiber nicht
@@ -319,6 +331,17 @@ gesicherten Stand. Plaintext-Proxy-Schlüssel sind **nicht** gespeichert
   Logs, Fehlermeldungen oder Exports schreiben — Ausnahme: der eigene
   Proxy-Key des Clients im `openconfig.json`-Export (REQ-100). Bridge-Frames
   (inkl. hello mit dem Token) werden nie geloggt.
+- **Schwachstellen-Offenlegung (EU CRA, Task #0040):** Die CVD-Policy des
+  Herstellers fuer das RoxyLLM-Produkt ist `doc/security/cvd-policy.md`
+  (info@io-expert.com). Jeder Betrieb muss eine gueltige `security.txt`
+  selbst bereitstellen: RoxyLLM served sie unter
+  `/.well-known/security.txt` (Alias `/security.txt`) aus den
+  `LLMPROXY_SECURITY_*`-Umgebungsvariablen (Kapitel 5); ohne
+  `LLMPROXY_SECURITY_CONTACT` antwortet der Endpunkt mit 404 — RoxyLLM
+  erfindet keine Offenlegungsdaten. Das vollstaendige CRA-Artefaktset
+  (Compliance-Check, Risikobewertung, Annex-I-Beguendung, SBOM-Policy,
+  Secure-Update-Policy, EU-Konformaerklarungs-Entwurf) liegt in
+  `doc/security/`.
 
 ## 12 Stoerungsbehebung
 

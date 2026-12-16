@@ -47,6 +47,8 @@ from roxyllm.providers.registry import AdapterRegistry
 from roxyllm.proxy.activity import ClientActivityTracker
 from roxyllm.proxy.management import ManagementAuth, build_management_router
 from roxyllm.proxy.openconfig import build_openconfig
+from roxyllm.proxy.security_headers import SecurityHeadersMiddleware
+from roxyllm.proxy.security_txt import build_security_txt_router
 from roxyllm.proxy.server import build_services
 from roxyllm.proxy.webui import build_webui_router
 from roxyllm.storage.store import ConfigStore, SecretsStore
@@ -124,6 +126,14 @@ def create_web_app(
             "surface (/v1/*), never to this web interface."
         ),
     )
+    # Security response headers on EVERY response (Task #0039,
+    # BeST security.md section 8; same middleware as the proxy surface).
+    app.add_middleware(SecurityHeadersMiddleware)
+
+    # RFC 9116 security.txt from the operator-supplied LLMPROXY_SECURITY_*
+    # environment (Task #0040, EU CRA Art. 13) - same routes and rules as
+    # the proxy surface (served by BOTH surfaces, like /health).
+    app.include_router(build_security_txt_router())
 
     @app.get("/health", summary="Liveness probe (no authentication)")
     def health() -> dict[str, str]:

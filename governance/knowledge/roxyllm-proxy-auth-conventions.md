@@ -42,6 +42,17 @@ these conventions in Task #0005 (openconfig export) and later tasks.
   selection (`Account.allows` scoping, HARD-004 stays in force). No match
   answers 403 like any unreachable model (no oracle); several matches
   answer 400 listing the account's own full references.
+- Task #0032: a bare name may also be an operator-defined ALIAS
+  (`ModelInfo.aliases`, non-empty, no `/`), matched like the model id.
+- Task #0044, ADR-0005: `Account.alias_targets` (bare name ->
+  `<provider_id>/<model_id>`) BINDS an ambiguous name to the operator's
+  choice; the binding is checked FIRST in `_resolve_bare_name` and only
+  works while `Account.allows` accepts the bound model (otherwise 403, no
+  oracle). `AccountService.set_selection` validates bindings at the
+  boundary: an explicit map replaces them (unreachable target ->
+  `AccountError`), `None` keeps them and DROPS the ones the new selection
+  makes unreachable (fail secure). The Web UI account editor groups models
+  by provider, lists aliases, and offers one drop-down per ambiguous name.
 - Upstream path is the OpenAI-compatible `/v1/chat/completions`
   (`CHAT_COMPLETIONS_PATH`); responses are buffered and passed through
   with the provider's status (no streaming yet).

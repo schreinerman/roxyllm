@@ -7,7 +7,13 @@ Contract-first (governance P-002): the contract is
 Endpoints:
 
 - ``GET /health``               - liveness, no authentication (HARD-002
-  exception: the only unauthenticated endpoint).
+  exception class; alongside the Web UI shell routes).
+- ``GET /.well-known/security.txt`` and ``GET /security.txt``
+                                  - the operator-supplied RFC 9116
+    security.txt (Task #0040, EU CRA Art. 13): fields from the
+    ``LLMPROXY_SECURITY_*`` environment (docker-compose.yml / .env),
+    404 when no contact is configured. Implemented in
+    ``roxyllm/proxy/security_txt.py``.
 - ``GET /v1/models``            - the account-scoped model list (REQ-004,
   HARD-004): only providers/models selected inside the account are listed.
 - ``POST /v1/chat/completions`` - forwards the request to the provider
@@ -87,6 +93,8 @@ from roxyllm.proxy.activity import ClientActivityTracker
 from roxyllm.proxy.forwarding import ForwardingError, RequestForwarder
 from roxyllm.proxy.management import ManagementAuth, build_management_router
 from roxyllm.proxy.openconfig import build_openconfig
+from roxyllm.proxy.security_headers import SecurityHeadersMiddleware
+from roxyllm.proxy.security_txt import build_security_txt_router
 from roxyllm.proxy.webui import build_webui_router
 from roxyllm.storage.store import ConfigStore, SecretsStore
 
@@ -267,6 +275,15 @@ def create_app(
             "tokens."
         ),
     )
+    # Security response headers on EVERY response (Task #0039,
+    # BeST security.md section 8; values tuned for the self-contained
+    # Web UI page - see roxyllm/proxy/security_headers.py).
+    app.add_middleware(SecurityHeadersMiddleware)
+
+    # RFC 9116 security.txt from the operator-supplied LLMPROXY_SECURITY_*
+    # environment (Task #0040, EU CRA Art. 13): /.well-known/security.txt
+    # + /security.txt alias; 404 when no contact is configured.
+    app.include_router(build_security_txt_router())
 
     def _resolve_session(
         credentials: HTTPAuthorizationCredentials | None,

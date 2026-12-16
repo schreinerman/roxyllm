@@ -1,0 +1,551 @@
+{
+  "$schema": "http://cyclonedx.org/schema/bom-1.7.schema.json",
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.7",
+  "serialNumber": "urn:uuid:c82df126-9cf7-4b34-bfb6-2ba45b40e8b4",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-16T12:49:31+00:00",
+    "tools": {
+      "components": [
+        {
+          "type": "application",
+          "manufacturer": {
+            "name": "Aqua Security Software Ltd."
+          },
+          "group": "aquasecurity",
+          "name": "trivy",
+          "version": "0.77.0"
+        }
+      ]
+    },
+    "component": {
+      "bom-ref": "4039672f-8e4d-4fa1-8225-73378ed5516f",
+      "type": "application",
+      "name": "project",
+      "properties": [
+        {
+          "name": "aquasecurity:trivy:SchemaVersion",
+          "value": "2"
+        }
+      ]
+    }
+  },
+  "components": [
+    {
+      "bom-ref": "0a83e5ad-752e-452e-91ad-5a5b918ce85f",
+      "type": "library",
+      "name": "websockets",
+      "version": "17.4",
+      "purl": "pkg:pypi/websockets@17.4",
+      "properties": [
+        {
+          "name": "aquasecurity:trivy:PkgType",
+          "value": "pip"
+        }
+      ]
+    },
+    {
+      "bom-ref": "0d942476-3473-43b4-91a6-9607152fe0b6",
+      "type": "library",
+      "name": "fastapi",
+      "version": "0.168.0",
+      "purl": "pkg:pypi/fastapi@0.168.0",
+      "properties": [
+        {
+          "name": "aquasecurity:trivy:PkgType",
+          "value": "pip"
+        }
+      ]
+    },
+    {
+      "bom-ref": "1e403c35-d580-454e-8ba1-18fe57d7d8ff",
+      "type": "library",
+      "name": "pydantic",
+      "version": "2.14.4",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/pydantic@2.14.4",
+      "properties": [
+        {
+          "name": "aquasecurity:trivy:PkgType",
+          "value": "pip"
+        }
+      ]
+    },
+    {
+      "bom-ref": "294ed3e6-acb3-46e6-8df2-72caa00c437f",
+      "type": "application",
+      "name": "tmp/mainu-update-backup-20261216-124643/MAInu/dependencies/requirements.txt",
+      "properties": [
+        {
+          "name": "aquasecurity:trivy:Class",
+          "value": "lang-pkgs"
+        },
+        {
+          "name": "aquasecurity:trivy:Type",
+          "value": "pip"
+        }
+      ]
+    },
+    {
+      "bom-ref": "33454af0-6885-4339-b75a-e66d9624222a",
+      "type": "library",
+      "name": "pydantic",
+      "version": "2.14.4",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/pydantic@2.14.4",
+      "properties": [
+        {
+          "name": "aquasecurity:trivy:PkgType",
+          "value": "pip"
+        }
+      ]
+    },
+    {
+      "bom-ref": "4dbf728d-01d4-4971-b6a4-b25f78fface9",
+      "type": "application",
+      "name": "tmp/llm-proxy-repo/requirements.txt",
+      "properties": [
+        {
+          "name": "aquasecurity:trivy:Class",
+          "value": "lang-pkgs"
+        },
+        {
+          "name": "aquasecurity:trivy:Type",
+          "value": "pip"
+        }
+      ]
+    },
+    {
+      "bom-ref": "571bf480-84dc-4fad-a11c-9c3d762bc381",
+      "type": "library",
+      "name": "fastapi",
+      "version": "0.168.0",
+      "purl": "pkg:pypi/fastapi@0.168.0",
+      "properties": [
+        {
+          "name": "aquasecurity:trivy:PkgType",
+          "value": "pip"
+        }
+      ]
+    },
+    {
+      "bom-ref": "5b7f23b0-be7a-4e41-8eae-bab41159733e",
+      "type": "application",
+      "name": "tmp/t18/remote/requirements.txt",
+      "properties": [
+        {
+          "name": "aquasecurity:trivy:Class",
+          "value": "lang-pkgs"
+        },
+        {
+          "name": "aquasecurity:trivy:Type",
+          "value": "pip"
+        }
+      ]
+    },
+    {
+      "bom-ref": "74541fa6-33af-4cee-a495-0cfb791f87d5",
+      "type": "library",
+      "name": "httpx",
+      "version": "0.29.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/httpx@0.29.0",
+      "properties": [
+        {
+          "name": "aquasecurity:trivy:PkgType",
+          "value": "pip"
+        }
+      ]
+    },
+    {
+      "bom-ref": "7c8a995f-d085-4c93-995b-23a7535c104d",
+      "type": "library",
+      "name": "uvicorn",
+      "version": "0.56.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/uvicorn@0.56.0",
+      "properties": [
+        {
+          "name": "aquasecurity:trivy:PkgType",
+          "value": "pip"
+        }
+      ]
+    },
+    {
+      "bom-ref": "8fd34ef5-dd75-481b-9aec-cebd4710b804",
+      "type": "library",
+      "name": "httpx",
+      "version": "0.29.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/httpx@0.29.0",
+      "properties": [
+        {
+          "name": "aquasecurity:trivy:PkgType",
+          "value": "pip"
+        }
+      ]
+    },
+    {
+      "bom-ref": "95f1cc78-5beb-48fb-834c-ddac01922f0f",
+      "type": "application",
+      "name": "requirements.txt",
+      "properties": [
+        {
+          "name": "aquasecurity:trivy:Class",
+          "value": "lang-pkgs"
+        },
+        {
+          "name": "aquasecurity:trivy:Type",
+          "value": "pip"
+        }
+      ]
+    },
+    {
+      "bom-ref": "995048da-1f76-4ecb-88ad-ec2e6bb4034c",
+      "type": "library",
+      "name": "websockets",
+      "version": "17.4",
+      "purl": "pkg:pypi/websockets@17.4",
+      "properties": [
+        {
+          "name": "aquasecurity:trivy:PkgType",
+          "value": "pip"
+        }
+      ]
+    },
+    {
+      "bom-ref": "a1423c88-ea12-4c18-9708-a42a256ff752",
+      "type": "library",
+      "name": "websockets",
+      "version": "17.4",
+      "purl": "pkg:pypi/websockets@17.4",
+      "properties": [
+        {
+          "name": "aquasecurity:trivy:PkgType",
+          "value": "pip"
+        }
+      ]
+    },
+    {
+      "bom-ref": "b16129d0-159e-4250-ba45-1d158dfa8eee",
+      "type": "library",
+      "name": "fastapi",
+      "version": "0.168.0",
+      "purl": "pkg:pypi/fastapi@0.168.0",
+      "properties": [
+        {
+          "name": "aquasecurity:trivy:PkgType",
+          "value": "pip"
+        }
+      ]
+    },
+    {
+      "bom-ref": "b3f12d7d-627f-405f-b210-c0ff7bc62295",
+      "type": "library",
+      "name": "pydantic",
+      "version": "2.14.4",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/pydantic@2.14.4",
+      "properties": [
+        {
+          "name": "aquasecurity:trivy:PkgType",
+          "value": "pip"
+        }
+      ]
+    },
+    {
+      "bom-ref": "c37062c3-f30e-45ec-ab73-87d666de5d09",
+      "type": "library",
+      "name": "uvicorn",
+      "version": "0.56.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/uvicorn@0.56.0",
+      "properties": [
+        {
+          "name": "aquasecurity:trivy:PkgType",
+          "value": "pip"
+        }
+      ]
+    },
+    {
+      "bom-ref": "d3beac2a-55f9-4ff9-a4fb-18d383f0994d",
+      "type": "library",
+      "name": "httpx",
+      "version": "0.29.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/httpx@0.29.0",
+      "properties": [
+        {
+          "name": "aquasecurity:trivy:PkgType",
+          "value": "pip"
+        }
+      ]
+    },
+    {
+      "bom-ref": "d9803986-a3f9-4c57-a19f-8097edada878",
+      "type": "library",
+      "name": "uvicorn",
+      "version": "0.56.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/uvicorn@0.56.0",
+      "properties": [
+        {
+          "name": "aquasecurity:trivy:PkgType",
+          "value": "pip"
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:pypi/cairosvg@2.9.1",
+      "type": "library",
+      "name": "cairosvg",
+      "version": "2.9.1",
+      "purl": "pkg:pypi/cairosvg@2.9.1",
+      "properties": [
+        {
+          "name": "aquasecurity:trivy:PkgType",
+          "value": "pip"
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:pypi/playwright@1.66.0",
+      "type": "library",
+      "name": "playwright",
+      "version": "1.66.0",
+      "purl": "pkg:pypi/playwright@1.66.0",
+      "properties": [
+        {
+          "name": "aquasecurity:trivy:PkgType",
+          "value": "pip"
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:pypi/pypdf@7.4.0",
+      "type": "library",
+      "name": "pypdf",
+      "version": "7.4.0",
+      "purl": "pkg:pypi/pypdf@7.4.0",
+      "properties": [
+        {
+          "name": "aquasecurity:trivy:PkgType",
+          "value": "pip"
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:pypi/weasyprint@70.0",
+      "type": "library",
+      "name": "weasyprint",
+      "version": "70.0",
+      "purl": "pkg:pypi/weasyprint@70.0",
+      "properties": [
+        {
+          "name": "aquasecurity:trivy:PkgType",
+          "value": "pip"
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:pypi/yamllint@1.38.0",
+      "type": "library",
+      "name": "yamllint",
+      "version": "1.38.0",
+      "purl": "pkg:pypi/yamllint@1.38.0",
+      "properties": [
+        {
+          "name": "aquasecurity:trivy:PkgType",
+          "value": "pip"
+        }
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "0a83e5ad-752e-452e-91ad-5a5b918ce85f",
+      "dependsOn": []
+    },
+    {
+      "ref": "0d942476-3473-43b4-91a6-9607152fe0b6",
+      "dependsOn": []
+    },
+    {
+      "ref": "1e403c35-d580-454e-8ba1-18fe57d7d8ff",
+      "dependsOn": []
+    },
+    {
+      "ref": "294ed3e6-acb3-46e6-8df2-72caa00c437f",
+      "dependsOn": [
+        "pkg:pypi/cairosvg@2.9.1",
+        "pkg:pypi/playwright@1.66.0",
+        "pkg:pypi/pypdf@7.4.0",
+        "pkg:pypi/weasyprint@70.0",
+        "pkg:pypi/yamllint@1.38.0"
+      ]
+    },
+    {
+      "ref": "33454af0-6885-4339-b75a-e66d9624222a",
+      "dependsOn": []
+    },
+    {
+      "ref": "4039672f-8e4d-4fa1-8225-73378ed5516f",
+      "dependsOn": [
+        "294ed3e6-acb3-46e6-8df2-72caa00c437f",
+        "4dbf728d-01d4-4971-b6a4-b25f78fface9",
+        "5b7f23b0-be7a-4e41-8eae-bab41159733e",
+        "95f1cc78-5beb-48fb-834c-ddac01922f0f"
+      ]
+    },
+    {
+      "ref": "4dbf728d-01d4-4971-b6a4-b25f78fface9",
+      "dependsOn": [
+        "0d942476-3473-43b4-91a6-9607152fe0b6",
+        "74541fa6-33af-4cee-a495-0cfb791f87d5",
+        "7c8a995f-d085-4c93-995b-23a7535c104d",
+        "a1423c88-ea12-4c18-9708-a42a256ff752",
+        "b3f12d7d-627f-405f-b210-c0ff7bc62295"
+      ]
+    },
+    {
+      "ref": "571bf480-84dc-4fad-a11c-9c3d762bc381",
+      "dependsOn": []
+    },
+    {
+      "ref": "5b7f23b0-be7a-4e41-8eae-bab41159733e",
+      "dependsOn": [
+        "33454af0-6885-4339-b75a-e66d9624222a",
+        "8fd34ef5-dd75-481b-9aec-cebd4710b804",
+        "995048da-1f76-4ecb-88ad-ec2e6bb4034c",
+        "b16129d0-159e-4250-ba45-1d158dfa8eee",
+        "d9803986-a3f9-4c57-a19f-8097edada878"
+      ]
+    },
+    {
+      "ref": "74541fa6-33af-4cee-a495-0cfb791f87d5",
+      "dependsOn": []
+    },
+    {
+      "ref": "7c8a995f-d085-4c93-995b-23a7535c104d",
+      "dependsOn": []
+    },
+    {
+      "ref": "8fd34ef5-dd75-481b-9aec-cebd4710b804",
+      "dependsOn": []
+    },
+    {
+      "ref": "95f1cc78-5beb-48fb-834c-ddac01922f0f",
+      "dependsOn": [
+        "0a83e5ad-752e-452e-91ad-5a5b918ce85f",
+        "1e403c35-d580-454e-8ba1-18fe57d7d8ff",
+        "571bf480-84dc-4fad-a11c-9c3d762bc381",
+        "c37062c3-f30e-45ec-ab73-87d666de5d09",
+        "d3beac2a-55f9-4ff9-a4fb-18d383f0994d"
+      ]
+    },
+    {
+      "ref": "995048da-1f76-4ecb-88ad-ec2e6bb4034c",
+      "dependsOn": []
+    },
+    {
+      "ref": "a1423c88-ea12-4c18-9708-a42a256ff752",
+      "dependsOn": []
+    },
+    {
+      "ref": "b16129d0-159e-4250-ba45-1d158dfa8eee",
+      "dependsOn": []
+    },
+    {
+      "ref": "b3f12d7d-627f-405f-b210-c0ff7bc62295",
+      "dependsOn": []
+    },
+    {
+      "ref": "c37062c3-f30e-45ec-ab73-87d666de5d09",
+      "dependsOn": []
+    },
+    {
+      "ref": "d3beac2a-55f9-4ff9-a4fb-18d383f0994d",
+      "dependsOn": []
+    },
+    {
+      "ref": "d9803986-a3f9-4c57-a19f-8097edada878",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/cairosvg@2.9.1",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/playwright@1.66.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/pypdf@7.4.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/weasyprint@70.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/yamllint@1.38.0",
+      "dependsOn": []
+    }
+  ],
+  "vulnerabilities": []
+}

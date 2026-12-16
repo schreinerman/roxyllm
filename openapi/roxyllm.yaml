@@ -8,10 +8,11 @@ info:
     own proxy keys (Bearer), resolves the account bound to the key, and
     forwards requests to the registered provider using the registered
     provider credential - the client key is never forwarded (HARD-001).
-    Only /health and the Web UI routes (REQ-006, Task #0012 - the shell
+    Only /health, the Web UI routes (REQ-006, Task #0012 - the shell
     at /webui, /ui and / plus the Task #0035 forwards between them; the
-    page itself carries no data) are reachable without a proxy key
-    (HARD-002).
+    page itself carries no data) and the operator-supplied security.txt
+    routes (RFC 9116, Task #0040 - public contact data only) are
+    reachable without a proxy key (HARD-002).
     The /api/v1 management surface (Task #0011, REQ-006) configures the
     proxy for the Web UI: providers, models, accounts, proxy keys and
     bridge tokens. It authenticates the OPERATOR with a dedicated
@@ -170,6 +171,56 @@ paths:
               description: Forward target ("/").
               schema:
                 type: string
+  /.well-known/security.txt:
+    get:
+      operationId: getSecurityTxt
+      summary: "RFC 9116 security.txt (operator-supplied fields, no authentication)"
+      description: >
+        The vulnerability disclosure contact file (RFC 9116, EU CRA
+        Art. 13 / Annex I Part II). The OPERATOR supplies the fields via
+        the LLMPROXY_SECURITY_* environment variables (docker-compose.yml
+        / .env, Task #0040): LLMPROXY_SECURITY_CONTACT is REQUIRED (a
+        mailto:, https: or callto: URI); LLMPROXY_SECURITY_EXPIRES,
+        _ENCRYPTION, _POLICY, _ACKNOWLEDGMENTS, _CANONICAL and
+        _LANGUAGES are optional. When no contact is configured the
+        endpoint answers 404 - RoxyLLM never invents disclosure data
+        (secure by default). Like /health this route needs no credentials:
+        it carries the operator's own public contact information and no
+        proxy data (HARD-002 exception class). The manufacturer's CVD for
+        the RoxyLLM product itself is doc/security/cvd-policy.md
+        (info@io-expert.com).
+      responses:
+        "200":
+          description: >
+            The security.txt file (RFC 9116 field format).
+          content:
+            text/plain:
+              schema:
+                type: string
+        "404":
+          description: >
+            No security.txt configured (LLMPROXY_SECURITY_CONTACT unset
+            or invalid).
+  /security.txt:
+    get:
+      operationId: getSecurityTxtAlias
+      summary: "Alias of /.well-known/security.txt (RFC 9116 convention)"
+      description: >
+        Convenience alias of the /.well-known/security.txt route (some
+        scanners and tools probe /security.txt as well). Identical
+        content, identical rules (Task #0040).
+      responses:
+        "200":
+          description: >
+            The security.txt file (RFC 9116 field format).
+          content:
+            text/plain:
+              schema:
+                type: string
+        "404":
+          description: >
+            No security.txt configured (LLMPROXY_SECURITY_CONTACT unset
+            or invalid).
   /v1/models:
     get:
       operationId: listModels
@@ -220,7 +271,10 @@ paths:
         (body field "model", format <provider_id>/<model_id> OR a bare
         name that resolves to exactly one model of the account's selection
         - a bare name matches the model id OR one of the model's
-        operator-defined aliases, Task #0019 ADR-0004 and Task #0032) is
+        operator-defined aliases, Task #0019 ADR-0004 and Task #0032; an
+        account-level binding in "alias_targets", Task #0044, resolves a
+        bound name to its bound model even when several reachable models
+        share the name) is
         inside the account's selection (HARD-004), then forwards the
         request to the provider's OpenAI-compatible endpoint using the
         registered provider credential. A bare name matching no reachable
@@ -264,7 +318,8 @@ paths:
           description: >
             The request body is not a JSON object, lacks "model", or a bare
             name (model id or alias) matches several reachable models (the
-            answer lists the full references to choose from).
+            answer lists the full references to choose from - unless the
+            account binds the name via "alias_targets", Task #0044).
           content:
             application/json:
               schema:
@@ -608,7 +663,12 @@ paths:
       description: >
         Replaces the selection; ``null`` keeps the current value of a
         field. The new selection is validated before it is stored; the
-        account's proxy keys survive the change.
+        account's proxy keys survive the change. Alias bindings
+        (``alias_targets``, Task #0044) are validated the same way: an
+        explicit map replaces the bindings (every bound model must be
+        reachable under the new selection, else 400); ``null`` keeps the
+        current bindings and drops the ones the new selection makes
+        unreachable.
       security:
         - HTTPBearer: []
       parameters:
@@ -627,7 +687,10 @@ paths:
               schema:
                 $ref: "#/components/schemas/Account"
         "400":
-          description: The selection references unknown providers or malformed model references.
+          description: >
+            The selection references unknown providers, malformed model
+            references, or alias bindings whose target model is not
+            reachable under the new selection (Task #0044).
           content:
             application/json:
               schema:
@@ -1158,7 +1221,7 @@ components:
           type: boolean
     Account:
       type: object
-      required: [id, name, provider_ids, model_refs]
+      required: [id, name, provider_ids, model_refs, alias_targets]
       properties:
         id:
           type: string
@@ -1176,6 +1239,16 @@ components:
           description: >
             Explicit <provider_id>/<model_id> selection; empty = all models
             of the selected providers (HARD-004).
+        alias_targets:
+          type: object
+          additionalProperties:
+            type: string
+          description: >
+            Account-level alias bindings (Task #0044): a bare name mapped
+            to the <provider_id>/<model_id> it resolves to, so an ambiguous
+            name (the same alias on several reachable models) routes to the
+            operator's choice instead of answering 400. Bindings only take
+            effect while the bound model stays reachable (HARD-004).
     AccountCreate:
       type: object
       required: [name]
@@ -1204,6 +1277,16 @@ components:
           type: [array, "null"]
           items:
             type: string
+        alias_targets:
+          type: [object, "null"]
+          additionalProperties:
+            type: string
+          description: >
+            Alias bindings (Task #0044): bare name -> <provider_id>/<model_id>.
+            Null keeps the current bindings (bindings that the new selection
+            makes unreachable are dropped); an object replaces them - every
+            bound model must be reachable under the new selection or the
+            request answers 400.
     ProxyKeyRecord:
       type: object
       description: >
@@ -1340,8 +1423,11 @@ components:
       description: >
         Client activity totals over all token endpoints (Task #0020).
         Clients are counted per proxy key by a privacy-safe fingerprint
-        of their User-Agent and source address; only COUNTS are exposed,
-        never the fingerprints themselves.
+        of their User-Agent and source address; the totals are exposed
+        per token, and each client appears in ``StatusKey.machines``
+        only as an ANONYMIZED id (a truncated one-way hash - Task
+        #0038). The raw fingerprint, the User-Agent and the source
+        address are never exposed.
       required: [active_total, window_seconds]
       properties:
         active_total:
@@ -1398,9 +1484,12 @@ components:
       description: >
         A proxy key token endpoint WITHOUT key material - never the
         plaintext key and not even the hash (HARD-003) - plus its live
-        client activity (Task #0020).
+        client activity (Task #0020) and the list of the machines that
+        used it within the activity window (Task #0038: clicking a
+        token in the status diagram shows the complete backward path -
+        the reachable models - and which machines are connected).
       required: [key_id, account_id, label, created_at, clients_active,
-                 requests_total, last_seen]
+                 requests_total, last_seen, machines]
       properties:
         key_id:
           type: string
@@ -1423,6 +1512,34 @@ components:
           type: [string, "null"]
           format: date-time
           description: Last authenticated request on this token (null when never used).
+        machines:
+          type: array
+          description: >
+            The machines (distinct clients) seen on this token within
+            the activity window, newest first. Each entry carries only
+            the ANONYMIZED machine id and its last seen time - never
+            the raw fingerprint, the User-Agent or the source address
+            (Task #0038; length always equals ``clients_active``).
+          items:
+            $ref: "#/components/schemas/StatusMachine"
+    StatusMachine:
+      type: object
+      description: >
+        One machine (distinct client) of a token endpoint (Task #0038).
+        The machine id is a truncated one-way hash of the client
+        fingerprint - it cannot be reversed to the User-Agent or the
+        source address, which are never stored in a recoverable form.
+      required: [machine_id, last_seen]
+      properties:
+        machine_id:
+          type: string
+          description: >
+            Anonymized machine identifier (8 hex characters, a prefix
+            of the SHA-256 fingerprint of User-Agent + source address).
+        last_seen:
+          type: string
+          format: date-time
+          description: Last authenticated request from this machine.
   parameters:
     ProviderId:
       name: provider_id

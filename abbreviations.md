@@ -10,64 +10,109 @@
 | ADR | Architecture Decision Record | governance/adr/ |
 | AI | Artificial Intelligence |  |
 | API | Application Programming Interface |  |
+| ASGI | Asynchronous Server Gateway Interface | FastAPI middleware (security_headers.py, Task #0039) |
 | BeST | Beschleunigte Softwaretechnik (MAInu best practices) | MAInu/BeST/ |
 | BMAD | Breakthrough Method of Agile AI-Driven Development | BeST bmad-method (framework context) |
+| BSI | Bundesamt für Sicherheit in der Informationstechnik (German Federal Office for Information Security) | Art. 14 CSIRT coordinator for Germany (doc/security/cra-compliance-check.md) |
 | CD | Continuous Delivery / Continuous Deployment |  |
 | CDN | Content Delivery Network | Web UI uses no external assets (Task #0012) |
+| CE | Conformite Europeenne (CE marking) | CRA conformity (doc/security/) |
 | CI | Continuous Integration |  |
+| CNA | CVE Numbering Authority | CVE-request path for security fixes (doc/security/cra-compliance-check.md) |
 | CLI | Command-Line Interface |  |
+| CMD | Command (Dockerfile instruction) |  |
 | CORS | Cross-Origin Resource Sharing | Web UI and management API share one origin - no CORS needed (Task #0016) |
 | CPU | Central Processing Unit | docker-compose resource limits |
 | CRA | Cyber Resilience Act (Regulation (EU) 2024/2847) |  |
 | CRUD | Create, Read, Update, Delete | account CRUD (management API) |
+| CSIRT | Computer Security Incident Response Team | Art. 14 reporting recipient (doc/security/cra-compliance-check.md) |
+| CSP | Content Security Policy |  |
 | CSS | Cascading Style Sheets | Web UI inline styles (Task #0012) |
+| CVD | Coordinated Vulnerability Disclosure |  |
+| CVE | Common Vulnerabilities and Exposures |  |
+| CVSS | Common Vulnerability Scoring System |  |
+| CWD | Current Working Directory |  |
 | DAST | Dynamic Application Security Testing | optional OWASP ZAP baseline in pipelines |
 | DB | Database | mermaid store nodes (ARCHITECTURE) |
+| DoC | Declaration of Conformity | EU CRA Art. 19 (doc/security/eu-declaration-of-conformity.md) |
 | DOM | Document Object Model | Web UI XSS defense (Task #0012) |
+| DoS | Denial of Service |  |
+| ENISA | European Union Agency for Cybersecurity | Art. 14 single reporting platform (doc/security/) |
+| ENV | Environment variable |  |
 | EU | European Union |  |
+| FOSS | Free and Open-Source Software | CRA scope question (doc/security/cra-compliance-check.md) |
 | GDPR | General Data Protection Regulation |  |
 | GPU | Graphics Processing Unit | Betriebshandbuch: no GPU needed (no inference) |
 | GUI | Graphical User Interface |  |
+| HSM | Hardware Security Module | CRA product classes (doc/security/cra-compliance-check.md) |
+| HSTS | HTTP Strict Transport Security |  |
 | HTML | HyperText Markup Language | Web UI page (Task #0012) |
 | HTTP | HyperText Transfer Protocol | provider base URLs |
 | HTTPS | HyperText Transfer Protocol Secure |  |
 | IaC | Infrastructure as Code | trivy config scans |
+| ID | Identifier |  |
 | IDE | Integrated Development Environment | README intro: IDE clients connect through the proxy |
+| IDS | Intrusion Detection System | CRA product classes (doc/security/) |
+| IEC | International Electrotechnical Commission |  |
 | IP | Internet Protocol | host address for providers (Docker docs) |
+| IPS | Intrusion Prevention System | CRA product classes (doc/security/) |
+| ISO | International Organization for Standardization |  |
 | JS | JavaScript | Web UI vanilla JS (Task #0012) |
 | JSON | JavaScript Object Notation |  |
+| KB | Kilobyte |  |
 | KI | Künstliche Intelligenz (German: Artificial Intelligence) | Betriebshandbuch (KI-Agenten) |
 | KISS | Keep It Simple, Stupid |  |
 | KRITIS | Kritische Infrastrukturen (Critical Infrastructure, Germany) | BeST hint context, not project scope |
 | LAN | Local Area Network | host LAN IP for providers (Docker docs) |
 | LLM | Large Language Model |  |
 | MB | Megabyte | docker-compose mem_limit (512 MB) |
+| MFA | Multi-Factor Authentication |  |
+| MR | Merge Request |  |
 | NAT | Network Address Translation | bridge docs: local providers behind NAT (Task #0015) |
 | NIS2 | Network and Information Security Directive 2 |  |
 | ORM | Object-Relational Mapping | rejected option in ADR-0001 |
 | OS | Operating System |  |
+| OSV | Open Source Vulnerabilities (osv.dev) |  |
 | OWASP | Open Worldwide Application Security Project |  |
-| PDF | Portable Document Format |  |
+| PAM | Privileged Access Management | CRA product classes (doc/security/) |
+| PEP | Python Enhancement Proposal | pyproject metadata (PEP 639 license) |
+| PGP | Pretty Good Privacy | security.txt Encryption field (RFC 9116) |
+| PID | Process Identifier |  |
 | PNG | Portable Network Graphics |  |
 | POSIX | Portable Operating System Interface | file permission modes |
+| PR | Pull Request |  |
+| PDF | Portable Document Format |  |
+| PyPI | Python Package Index |  |
 | PYSEC | Python Security advisory database (PyPA) | pip-audit advisory ids (LEARNING.md) |
 | PyYAML | Python YAML binding (package name) | pipelines |
-| RED | Radio Equipment Directive |  |
+| RED | Radio Equipment Directive | not applicable (no radio equipment) |
 | REQ | Requirement (project requirement id, REQ-NNN) | REQUIREMENT.md |
 | REST | Representational State Transfer |  |
-| RFC | Request for Comments | RFC 2119 requirement keywords |
+| RFC | Request for Comments | RFC 2119 keywords; RFC 9116 security.txt (Task #0040) |
+| RGBA | Red, Green, Blue, Alpha (colour channels) |  |
 | SAST | Static Application Security Testing |  |
 | SBOM | Software Bill of Materials | CycloneDX |
+| SCA | Software Composition Analysis |  |
 | SHA | Secure Hash Algorithm | SHA-256 key hashes |
+| SIEM | Security Information and Event Management | CRA product classes (doc/security/) |
+| SPDX | Software Package Data Exchange |  |
+| SQL | Structured Query Language |  |
 | SSE | Server-Sent Events | not used (buffered forwarding, no streaming) |
 | SSH | Secure Shell | rejected bridge option in ADR-0003 |
+| SSRF | Server-Side Request Forgery |  |
 | STD | Standard (governance rule id, STD-NNN) | MAInu/governance |
+| STRIDE | Spoofing, Tampering, Repudiation, Information disclosure, Denial of service, Elevation of privilege |  |
 | SVG | Scalable Vector Graphics |  |
 | TBD | To Be Defined |  |
 | TLS | Transport Layer Security |  |
+| UA | User-Agent |  |
 | UI | User Interface |  |
+| URI | Uniform Resource Identifier | security.txt Contact/Encryption/Policy fields (Task #0040) |
 | URL | Uniform Resource Locator |  |
+| UTC | Coordinated Universal Time |  |
+| UX | User Experience |  |
 | VO | Verordnung (German: regulation) | Betriebshandbuch glossary (VO (EU) 2024/2847) |
+| VPN | Virtual Private Network | CRA product classes (doc/security/) |
 | WS | WebSocket | WS /bridge endpoint (Task #0015) |
 | WSL | Windows Subsystem for Linux |  |
 | WWW | World Wide Web | WWW-Authenticate header |

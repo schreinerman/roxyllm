@@ -164,6 +164,15 @@ class AccountSelectionUpdate(BaseModel):
 
     provider_ids: list[str] | None = None
     model_refs: list[str] | None = None
+    alias_targets: dict[str, str] | None = Field(
+        default=None,
+        description=(
+            "Alias bindings (Task #0044, ADR-0005): bare name -> "
+            "<provider_id>/<model_id>. Null keeps the current bindings "
+            "(unreachable ones are dropped); an object replaces them and "
+            "every bound model must be reachable under the new selection."
+        ),
+    )
 
 
 class ProxyKeyCreate(BaseModel):
@@ -225,6 +234,13 @@ class AccountPublic(BaseModel):
     name: str
     provider_ids: list[str]
     model_refs: list[str]
+    alias_targets: dict[str, str] = Field(
+        default_factory=dict,
+        description=(
+            "Account-level alias bindings (Task #0044): bare name -> "
+            "<provider_id>/<model_id> the name resolves to."
+        ),
+    )
 
 
 class ProxyKeyRecordPublic(BaseModel):
@@ -374,6 +390,7 @@ def build_management_router(
             name=account.name,
             provider_ids=list(account.provider_ids),
             model_refs=list(account.model_refs),
+            alias_targets=dict(account.alias_targets),
         )
 
     def _require_provider(provider_id: str) -> Provider:
@@ -586,6 +603,7 @@ def build_management_router(
                 account_id,
                 provider_ids=payload.provider_ids,
                 model_refs=payload.model_refs,
+                alias_targets=payload.alias_targets,
             )
         except AccountError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc

@@ -156,12 +156,21 @@ class Account(BaseModel):
     ``provider_ids`` and ``model_refs`` are the allowed selection: a proxy
     key maps to this account, and the account limits which providers and
     models are reachable with that key (HARD-004).
+
+    ``alias_targets`` holds account-level alias bindings (Task #0044):
+    a bare name (model id or alias) mapped to the ``<provider_id>/<model_id>``
+    it resolves to. A binding makes an otherwise AMBIGUOUS name (the same
+    alias on several reachable models) route to the operator's choice
+    instead of answering 400 (ADR-0004/ADR-0005). A binding only takes
+    effect while the bound model stays reachable (HARD-004 stays in force).
     """
 
     id: str = Field(default_factory=_new_id)
     name: str
     provider_ids: list[str] = Field(default_factory=list)
     model_refs: list[str] = Field(default_factory=list)
+    #: Alias name -> ``<provider_id>/<model_id>`` (Task #0044, ADR-0005).
+    alias_targets: dict[str, str] = Field(default_factory=dict)
 
     @field_validator("name")
     @classmethod
@@ -169,6 +178,35 @@ class Account(BaseModel):
         if not value.strip():
             raise ValueError("must not be empty")
         return value.strip()
+
+    @field_validator("alias_targets")
+    @classmethod
+    def _valid_alias_targets(cls, value: dict[str, str]) -> dict[str, str]:
+        """Validate the account-level alias bindings (Task #0044, STD-001).
+
+        Keys are bare names: non-empty, no ``/`` (same rule as
+        ``ModelInfo.aliases``). Values are full ``<provider_id>/<model_id>``
+        references: both sides non-empty. Whether the bound model is
+        reachable is a SELECTION question, checked by ``AccountService``
+        (the binding may legitimately outlive a temporary selection change
+        only within one validated update).
+        """
+        cleaned: dict[str, str] = {}
+        for key, target in value.items():
+            name = key.strip()
+            ref = target.strip()
+            if not name:
+                raise ValueError("alias name must not be empty")
+            if "/" in name:
+                raise ValueError("alias name must not contain '/'")
+            provider_id, separator, model_id = ref.partition("/")
+            if not separator or not provider_id or not model_id:
+                raise ValueError(
+                    f"alias target for '{name}' must have the format "
+                    "<provider_id>/<model_id>"
+                )
+            cleaned[name] = f"{provider_id}/{model_id}"
+        return cleaned
 
     def allows_model(self, model_ref: str) -> bool:
         """True if the given ``<provider_id>/<model_id>`` reference is allowed.
