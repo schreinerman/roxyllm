@@ -238,12 +238,14 @@ def test_full_configuration_flow_smoke(environment) -> None:
     assert response.status_code == 200, response.text
     document = response.json()
     assert document["$schema"] == "https://opencode.ai/config.json"
-    provider_block = document["provider"][provider_id]
+    provider_block = document["provider"]["Stub Provider"]
     assert provider_block["options"]["apiKey"] == api_key
     assert provider_block["options"]["baseURL"].endswith("/v1")
     assert PROVIDER_CREDENTIAL not in response.text
     assert set(provider_block["models"]) == {"meta-model", "plain-model"}
-    assert document["model"] in refs
+    default_handle = document["model"].partition("/")[2]
+    assert default_handle in provider_block["models"]
+    assert document["providers"]["Stub Provider"]["models"][default_handle]["modelID"] in refs
 
     # 7. The management token never authenticates on the client surface and
     #    the client key never authenticates on the management surface.

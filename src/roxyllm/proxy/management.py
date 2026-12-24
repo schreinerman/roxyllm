@@ -59,7 +59,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response, Security
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
-from roxyllm.accounts import AccountError, AccountService
+from roxyllm.accounts import KEEP_DEFAULT_MODEL, AccountError, AccountService
 from roxyllm.bridge.registry import BridgeRegistry
 from roxyllm.bridge.service import BRIDGE_PROVIDER_TYPE, BridgeError, BridgeService
 from roxyllm.discovery import ModelDiscovery, ModelScanResult
@@ -173,6 +173,16 @@ class AccountSelectionUpdate(BaseModel):
             "every bound model must be reachable under the new selection."
         ),
     )
+    default_model: str | None = Field(
+        default=None,
+        description=(
+            "Default model reference (Task #0051): the ``model`` entry of "
+            "the account's openconfig.json export. Omitted keeps the "
+            "current default; an explicit value sets it (must be reachable "
+            "under the new selection); an explicit null or empty string "
+            "clears it."
+        ),
+    )
 
 
 class ProxyKeyCreate(BaseModel):
@@ -239,6 +249,14 @@ class AccountPublic(BaseModel):
         description=(
             "Account-level alias bindings (Task #0044): bare name -> "
             "<provider_id>/<model_id> the name resolves to."
+        ),
+    )
+    default_model: str | None = Field(
+        default=None,
+        description=(
+            "Default model reference <provider_id>/<model_id> (Task "
+            "#0051) - the ``model`` entry of the account's openconfig.json "
+            "export; null = the first reachable model in sorted order."
         ),
     )
 
@@ -391,6 +409,7 @@ def build_management_router(
             provider_ids=list(account.provider_ids),
             model_refs=list(account.model_refs),
             alias_targets=dict(account.alias_targets),
+            default_model=account.default_model,
         )
 
     def _require_provider(provider_id: str) -> Provider:
@@ -598,12 +617,21 @@ def build_management_router(
             raise HTTPException(
                 status_code=404, detail=f"account '{account_id}' does not exist"
             )
+        # Task #0051: distinguish "field omitted" (keep the current default,
+        # drop it when the new selection makes it unreachable) from an
+        # explicit value - pydantic's model_fields_set tells them apart
+        # (JSON null and JSON "" both CLEAR the default).
+        if "default_model" in payload.model_fields_set:
+            default_model: object = payload.default_model
+        else:
+            default_model = KEEP_DEFAULT_MODEL
         try:
             account = accounts.set_selection(
                 account_id,
                 provider_ids=payload.provider_ids,
                 model_refs=payload.model_refs,
                 alias_targets=payload.alias_targets,
+                default_model=default_model,
             )
         except AccountError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc

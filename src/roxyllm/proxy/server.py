@@ -92,6 +92,7 @@ from roxyllm.providers.registry import (
 from roxyllm.proxy.activity import ClientActivityTracker
 from roxyllm.proxy.forwarding import ForwardingError, RequestForwarder
 from roxyllm.proxy.management import ManagementAuth, build_management_router
+from roxyllm.proxy.model_views import client_model_views, default_client_model
 from roxyllm.proxy.openconfig import build_openconfig
 from roxyllm.proxy.security_headers import SecurityHeadersMiddleware
 from roxyllm.proxy.security_txt import build_security_txt_router
@@ -342,18 +343,29 @@ def create_app(
     def list_models(
         session: Annotated[AuthenticatedSession, Depends(require_session)],
     ) -> dict:
-        provider_names = {p.id: p.name for p in config.list_providers()}
+        views = client_model_views(
+            session.account,
+            config.list_models(),
+            config.list_providers(),
+        )
+        default = default_client_model(session.account, views)
         data = [
             {
-                "id": model.ref,
+                "id": view.handle,
+                "name": view.label,
+                "aliases": list(view.model.aliases),
+                "default": view is default,
                 "object": "model",
-                "created": int(model.created_at.timestamp()),
-                "owned_by": provider_names.get(model.provider_id, ""),
+                "created": int(view.model.created_at.timestamp()),
+                "owned_by": view.provider.name or view.provider_handle,
             }
-            for model in config.list_models()
-            if session.account.allows(model.provider_id, model.ref)
+            for view in views
         ]
-        return {"object": "list", "data": data}
+        return {
+            "object": "list",
+            "default": default.handle if default is not None else None,
+            "data": data,
+        }
 
     @app.post("/v1/chat/completions", summary="Forwarded chat completion (REQ-003)")
     async def chat_completions(

@@ -133,9 +133,11 @@ def test_models_list_is_scoped_to_the_account(environment) -> None:
     ids_a = {entry["id"] for entry in view_a["data"]}
     ids_b = {entry["id"] for entry in view_b["data"]}
     # Account A: only the explicitly selected model of provider A.
-    assert ids_a == {f"{provider_a.id}/llama3"}
+    assert ids_a == {"llama3"}
     # Account B: all models of provider B, nothing of provider A.
-    assert ids_b == {f"{provider_b.id}/mistral"}
+    assert ids_b == {"mistral"}
+    assert provider_a.id not in json.dumps(view_a)
+    assert provider_b.id not in json.dumps(view_b)
     assert not (ids_a & ids_b)
     assert view_a["object"] == "list"
 
@@ -249,3 +251,63 @@ def test_openapi_endpoint_exists(environment) -> None:
     assert response.status_code == 200
     spec = response.json()
     assert {"/health", "/v1/models", "/v1/chat/completions"} <= set(spec["paths"])
+
+
+def test_model_listing_exposes_aliases_and_default_and_routes_handles(tmp_path: Path) -> None:
+    config = ConfigStore(directory=tmp_path)
+    secrets = SecretsStore(directory=tmp_path)
+    registry = ProviderRegistry(config, secrets)
+    provider = registry.register(
+        type="ollama",
+        name="Backend A",
+        base_url="http://a.example",
+        credential=PROVIDER_CREDENTIAL,
+    )
+    config.upsert_model(
+        ModelInfo(provider_id=provider.id, model_id="llama3", aliases=["coder"])
+    )
+    config.upsert_model(ModelInfo(provider_id=provider.id, model_id="qwen3"))
+    accounts = AccountService(config)
+    account = accounts.create_account("team", provider_ids=[provider.id])
+    accounts.set_selection(account.id, default_model=f"{provider.id}/qwen3")
+    key = accounts.create_proxy_key(account.id)
+    captured: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.append(json.loads(request.content))
+        return httpx.Response(200, json={"id": "chatcmpl-1"})
+
+    client = TestClient(
+        create_app(
+            config=config,
+            secrets=secrets,
+            client_factory=lambda: httpx.Client(transport=httpx.MockTransport(handler)),
+        )
+    )
+    headers = _bearer(key)
+    view = client.get("/v1/models", headers=headers).json()
+    by_id = {entry["id"]: entry for entry in view["data"]}
+
+    assert view["default"] == "qwen3"
+    assert by_id["coder"]["aliases"] == ["coder"]
+    assert by_id["coder"]["name"] == "llama3 (alias: coder)"
+    assert by_id["coder"]["default"] is False
+    assert by_id["qwen3"]["default"] is True
+    assert provider.id not in json.dumps(view)
+
+    for name, upstream_model in (("coder", "llama3"), ("Backend A/qwen3", "qwen3")):
+        response = client.post(
+            "/v1/chat/completions",
+            headers=headers,
+            json={"model": name, "messages": []},
+        )
+        assert response.status_code == 200
+        assert captured[-1]["model"] == upstream_model
+
+    export = client.get("/openconfig.json", headers=headers).json()
+    assert export["model"] == "Backend A/qwen3"
+    assert set(export["providers"]) == {"Backend A"}
+    assert set(export["providers"]["Backend A"]["models"]) == {"coder", "qwen3"}
+    assert export["providers"]["Backend A"]["models"]["coder"]["modelID"] == (
+        f"{provider.id}/llama3"
+    )

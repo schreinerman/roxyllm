@@ -449,6 +449,73 @@ def test_account_crud_and_selection(environment) -> None:
     assert client.get(f"/api/v1/accounts/{account['id']}", headers=headers).status_code == 404
 
 
+def test_account_default_model_selection(environment) -> None:
+    """Task #0051: the account default model over the management API.
+
+    An explicit reference sets the default (unreachable -> 400), an
+    explicit null clears it, an omitted field keeps the current default
+    (and a default the new selection makes unreachable is dropped -
+    fail secure).
+    """
+    client = environment.client
+    headers = _operator()
+    provider = _register_provider(client, headers, provider_type="vllm")
+    created = client.post(
+        "/api/v1/accounts",
+        headers=headers,
+        json={
+            "name": "team-dm",
+            "provider_ids": [provider["id"]],
+            "model_refs": [f"{provider['id']}/llama3", f"{provider['id']}/qwen3"],
+        },
+    )
+    assert created.status_code == 201
+    account = created.json()
+    assert account["default_model"] is None  # no default until the operator picks one
+    url = f"/api/v1/accounts/{account['id']}/selection"
+
+    # An explicit reachable reference sets the default.
+    updated = client.put(
+        url, headers=headers, json={"default_model": f"{provider['id']}/qwen3"}
+    )
+    assert updated.status_code == 200
+    assert updated.json()["default_model"] == f"{provider['id']}/qwen3"
+
+    # An unreachable default is rejected at the boundary (400).
+    bad = client.put(url, headers=headers, json={"default_model": f"{provider['id']}/ghost"})
+    assert bad.status_code == 400
+    assert "not reachable" in bad.json()["detail"]
+    # A malformed reference is rejected too.
+    malformed = client.put(url, headers=headers, json={"default_model": "no-slash"})
+    assert malformed.status_code == 400
+
+    # An omitted field keeps the current default (this update only touched
+    # provider_ids -> the default is unchanged).
+    kept = client.put(url, headers=headers, json={"provider_ids": [provider["id"]]})
+    assert kept.status_code == 200
+    assert kept.json()["default_model"] == f"{provider['id']}/qwen3"
+
+    # An explicit null clears the default; an empty string clears it too.
+    cleared = client.put(url, headers=headers, json={"default_model": None})
+    assert cleared.status_code == 200
+    assert cleared.json()["default_model"] is None
+    client.put(url, headers=headers, json={"default_model": f"{provider['id']}/llama3"})
+    cleared_empty = client.put(url, headers=headers, json={"default_model": ""})
+    assert cleared_empty.status_code == 200
+    assert cleared_empty.json()["default_model"] is None
+
+    # Fail secure: a selection change that makes the current default
+    # unreachable drops it (the field was not mentioned in the update).
+    client.put(url, headers=headers, json={"default_model": f"{provider['id']}/qwen3"})
+    dropped = client.put(
+        url,
+        headers=headers,
+        json={"provider_ids": [provider["id"]], "model_refs": [f"{provider['id']}/llama3"]},
+    )
+    assert dropped.status_code == 200
+    assert dropped.json()["default_model"] is None
+
+
 # --- Task #0044 (ADR-0005): account alias bindings via the selection endpoint ------
 
 

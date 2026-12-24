@@ -40,7 +40,7 @@ already run.
 | Proxy key | The credential a CLIENT presents to RoxyLLM (`Authorization: Bearer <key>`); stored as a SHA-256 hash only, generated keys are printed exactly once |
 | Management token | The OPERATOR credential for the Web UI and `/api/v1/*` (`LLMPROXY_MANAGEMENT_TOKEN`); separate from proxy keys |
 | Bridge token | A one-time credential (256-bit, hash-only) with which the `roxyllm bridge` CLI authenticates its outbound connection |
-| openconfig.json | The client export in the opencode config format: proxy baseURL, the client's own key, all reachable models with their parameters, and a default `model` entry |
+| openconfig.json | The client export in the opencode config format: proxy baseURL, the client's own key, all reachable models with their parameters, and a default `model` entry (the account's default-model pick when set, Task #0051) |
 
 Security model in one sentence: clients see only their account's models and
 their own key; providers see only RoxyLLM's forwarded requests; nobody ever
@@ -127,6 +127,16 @@ roxyllm proxy account select <account_id> --provider-id <provider_id> ...
 #    with the account selection and only works while the bound model stays
 #    reachable.
 
+# 3a. Define the account's DEFAULT model (Task #0051): the "Default model"
+#     drop-down in the Web UI (Accounts section) - or the CLI:
+ roxyllm proxy account select <account_id> --default-model <provider_id>/<model_id>
+ roxyllm proxy account select <account_id> --clear-default-model
+#     The pick becomes the "model" entry of the account's openconfig.json
+#     export (the model every client of the account gets as its default).
+#     It must be reachable under the account's selection; a selection
+#     change that makes it unreachable drops it (the export then falls
+#     back to the first reachable model in sorted order).
+
 # 4. Create a proxy key for the account - printed EXACTLY ONCE:
 roxyllm proxy key add <account_id> --label client-a
 roxyllm proxy key list                      # records only, no key material
@@ -161,11 +171,15 @@ roxyllm proxy serve --port 8000 --web-port 8080
 
 The `model` field of `/v1/chat/completions` accepts:
 
-- the **full reference** `<provider_id>/<model_id>` (e.g. `local-qwen/qwen3`), or
-- a **bare model id** that is unique inside the account's reachable set
-  (e.g. `qwen3`). A bare id that matches nothing answers 403 ("not
-  reachable" - no existence oracle); several matches answer 400 listing the
-  account's own full references.
+- the **full reference** `<provider_id>/<model_id>` (e.g. `local-qwen/qwen3`),
+- a **bare model id or alias** that is unique inside the account's reachable
+  set (e.g. `qwen3` or `coder`), or
+- a **friendly selector** such as `Backend A/coder`, as returned by the
+  opencode export. `GET /v1/models` uses bare client handles as `id`, shows
+  aliases and marks the account default; it does not use raw provider ids.
+
+A bare name that matches nothing answers 403 ("not reachable" - no existence
+oracle); several matches answer 400 listing the account's own full references.
 
 ```bash
 curl -H "Authorization: Bearer <proxy-key>" \
@@ -189,12 +203,14 @@ curl -H "Authorization: Bearer <proxy-key>" \
 ```
 
 The export contains the proxy's `baseURL` (with `/v1`), the client's own
-key, and all reachable models with their parameters. It carries BOTH the
-legacy `provider` block (deprecated but still loaded by opencode v2.3.0)
-and the V2 `providers` block (V2 wins per provider when both are present);
-V2 `modelID` is the full reference, so routing is exact even when the same
-model id sits on several reachable providers. An account with no reachable
-models gets empty provider blocks and no `model` key.
+key, and all reachable models with their parameters. Provider and model map
+keys are friendly display labels/aliases, not raw provider ids; the root
+`model` selects the account default. It carries BOTH the legacy `provider`
+block (deprecated but still loaded by opencode v2.3.0) and the V2 `providers`
+block (V2 wins per provider when both are present); V2 `modelID` is the full
+internal reference, so routing is exact even when the same model id sits on
+several reachable providers. An account with no reachable models gets empty
+provider blocks and no `model` key.
 
 ## 7 Bridging a Local Provider
 

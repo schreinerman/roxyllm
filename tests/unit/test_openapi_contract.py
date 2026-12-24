@@ -233,3 +233,25 @@ def test_account_alias_targets_are_contract_first(contract: dict) -> None:
     assert "alias_targets" in selection_schema["properties"]
     assert "alias_targets" in AccountPublic.model_fields
     assert "alias_targets" in AccountSelectionUpdate.model_fields
+
+
+def test_account_default_model_is_contract_first(contract: dict) -> None:
+    """Task #0051: the account default model is contract-first (P-002).
+
+    The contract's ``Account`` schema declares ``default_model``
+    (required, ``<provider_id>/<model_id>`` or null) and the
+    ``AccountSelectionUpdate`` accepts it; the implemented models carry
+    the same fields, and the openconfig export schema documents the
+    default-model rule for the ``model`` entry.
+    """
+    from roxyllm.proxy.management import AccountPublic, AccountSelectionUpdate
+
+    account_schema = contract["components"]["schemas"]["Account"]
+    assert "default_model" in account_schema["properties"]
+    assert "default_model" in account_schema["required"]
+    selection_schema = contract["components"]["schemas"]["AccountSelectionUpdate"]
+    assert "default_model" in selection_schema["properties"]
+    assert "default_model" in AccountPublic.model_fields
+    assert "default_model" in AccountSelectionUpdate.model_fields
+    openconfig_schema = contract["components"]["schemas"]["OpenConfig"]
+    assert "default_model" in openconfig_schema["properties"]["model"]["description"]

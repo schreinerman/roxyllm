@@ -287,7 +287,7 @@ def test_chat_completion_travels_through_the_bridge(bridge_env) -> None:
 def test_models_endpoint_lists_scanned_local_models(bridge_env) -> None:
     view = bridge_env.client.get("/v1/models", headers=_bearer(bridge_env.key)).json()
     ids = {entry["id"] for entry in view["data"]}
-    assert ids == {f"{bridge_env.provider_id}/local-model"}
+    assert ids == {"local-model"}
 
 
 def test_model_outside_account_selection_is_forbidden(bridge_env) -> None:

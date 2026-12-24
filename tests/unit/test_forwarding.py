@@ -31,6 +31,7 @@ from roxyllm.proxy.forwarding import (
     RequestForwarder,
     redact_credential,
 )
+from roxyllm.proxy.model_views import client_model_views
 from roxyllm.storage.models import Account, ModelInfo
 from roxyllm.storage.store import ConfigStore, SecretsStore
 
@@ -591,3 +592,63 @@ def test_alias_is_case_sensitive(alias_landscape) -> None:
     account = AccountService(registry.config).create_account("solo", provider_ids=[provider_a.id])
     with pytest.raises(ModelNotReachable):
         forwarder.forward_chat(account, {"model": "Coder"})
+
+
+# --- Friendly client handles (Task #0054) ----------------------------------------
+
+
+def test_client_handle_and_friendly_selector_route_to_the_same_model(
+    alias_landscape, recorded: RecordedRequest
+) -> None:
+    config, registry, provider_a, _, forwarder = alias_landscape
+    account = AccountService(config).create_account("solo", provider_ids=[provider_a.id])
+    views = client_model_views(account, config.list_models(), config.list_providers())
+    view = next(view for view in views if view.model.ref == f"{provider_a.id}/qwen3")
+
+    assert view.handle == "coder"
+    for name in (view.handle, view.selector):
+        response = forwarder.forward_chat(account, {"model": name})
+        assert response.status_code == 200
+        assert recorded.url == f"http://a.example{CHAT_COMPLETIONS_PATH}"
+        assert recorded.json["model"] == "qwen3"
+
+
+def test_duplicate_client_handles_route_without_changing_original_ambiguity(
+    ambiguous_alias_landscape, recorded: RecordedRequest
+) -> None:
+    config, registry, provider_a, provider_b, forwarder = ambiguous_alias_landscape
+    account = AccountService(config).create_account(
+        "both", provider_ids=[provider_a.id, provider_b.id]
+    )
+    views = client_model_views(account, config.list_models(), config.list_providers())
+
+    assert len({view.handle for view in views}) == len(views)
+    assert "coder" not in {view.handle for view in views}
+    for view in views:
+        response = forwarder.forward_chat(account, {"model": view.handle})
+        assert response.status_code == 200
+        assert recorded.json["model"] == view.model.model_id
+
+    # The original shared alias still has the ADR-0004/ADR-0005 behavior.
+    with pytest.raises(InvalidModelReference):
+        forwarder.forward_chat(account, {"model": "coder"})
+
+
+def test_friendly_selector_cannot_escape_the_account_selection(alias_landscape) -> None:
+    config, registry, provider_a, provider_b, forwarder = alias_landscape
+    account = AccountService(config).create_account("b-only", provider_ids=[provider_b.id])
+    views = client_model_views(account, config.list_models(), config.list_providers())
+    other = next(
+        view
+        for view in client_model_views(
+            Account(name="all", provider_ids=[provider_a.id, provider_b.id]),
+            config.list_models(),
+            config.list_providers(),
+        )
+        if view.model.provider_id == provider_a.id
+    )
+
+    assert other.selector not in {view.selector for view in views}
+    with pytest.raises(ModelNotReachable) as excinfo:
+        forwarder.forward_chat(account, {"model": other.selector})
+    assert excinfo.value.status_code == 403

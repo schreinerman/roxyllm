@@ -112,7 +112,7 @@ def test_set_selection_rejects_malformed_alias_target(
     service: AccountService, provider: Provider
 ) -> None:
     account = service.create_account("team-a", provider_ids=[provider.id])
-    with pytest.raises(AccountError, match="invalid alias_targets"):
+    with pytest.raises(AccountError, match="invalid account selection update"):
         service.set_selection(account.id, alias_targets={"coder": "no-slash-here"})
 
 
@@ -155,6 +155,85 @@ def test_set_selection_keeps_and_prunes_alias_targets(
     # (fail secure: a stale binding must never route outside the selection).
     updated = service.set_selection(account.id, provider_ids=[])
     assert updated.alias_targets == {}
+
+
+# --- Default model (Task #0051) ----------------------------------------------------
+
+
+def test_set_selection_stores_default_model(
+    service: AccountService, provider: Provider
+) -> None:
+    account = service.create_account("team-a", provider_ids=[provider.id])
+    ref = f"{provider.id}/llama3"
+    updated = service.set_selection(account.id, default_model=ref)
+    assert updated.default_model == ref
+    # The default survives a read back from the store.
+    assert service.get_account(account.id).default_model == ref
+
+
+def test_set_selection_rejects_malformed_default_model(
+    service: AccountService, provider: Provider
+) -> None:
+    account = service.create_account("team-a", provider_ids=[provider.id])
+    with pytest.raises(AccountError, match="provider_id>/<model_id>"):
+        service.set_selection(account.id, default_model="no-slash-here")
+    with pytest.raises(AccountError, match="provider_id>/<model_id>"):
+        service.set_selection(account.id, default_model=f"{provider.id}/a/b")
+
+
+def test_set_selection_rejects_unreachable_default_model(
+    service: AccountService, provider: Provider
+) -> None:
+    """An explicit default must be reachable under the NEW selection."""
+    account = service.create_account(
+        "team-a", provider_ids=[provider.id], model_refs=[f"{provider.id}/llama3"]
+    )
+    # mistral is on the selected provider but not in model_refs -> not
+    # reachable -> boundary error (STD-001, HARD-004 stays in force).
+    with pytest.raises(AccountError, match="not reachable"):
+        service.set_selection(account.id, default_model=f"{provider.id}/mistral")
+    # No provider selected -> nothing is reachable.
+    empty = service.create_account("team-b")
+    with pytest.raises(AccountError, match="not reachable"):
+        service.set_selection(empty.id, default_model=f"{provider.id}/llama3")
+
+
+def test_set_selection_keeps_and_drops_default_model(
+    service: AccountService, provider: Provider
+) -> None:
+    """Omitted keeps the default; a selection change drops unreachable ones."""
+    account = service.create_account("team-a", provider_ids=[provider.id])
+    ref = f"{provider.id}/llama3"
+    service.set_selection(account.id, default_model=ref)
+    # Selection change WITHOUT default_model keeps the reachable default.
+    updated = service.set_selection(account.id, model_refs=[ref])
+    assert updated.default_model == ref
+    # Deselecting the provider makes the default unreachable -> dropped
+    # (fail secure: the export must never default outside the selection).
+    updated = service.set_selection(account.id, provider_ids=[])
+    assert updated.default_model is None
+
+
+def test_set_selection_clears_default_model_explicitly(
+    service: AccountService, provider: Provider
+) -> None:
+    account = service.create_account("team-a", provider_ids=[provider.id])
+    service.set_selection(account.id, default_model=f"{provider.id}/llama3")
+    # None clears the default ...
+    assert service.set_selection(account.id, default_model=None).default_model is None
+    service.set_selection(account.id, default_model=f"{provider.id}/llama3")
+    # ... and so does the empty string (the Web UI drop-down placeholder).
+    assert service.set_selection(account.id, default_model="").default_model is None
+
+
+def test_account_default_model_format_validation() -> None:
+    """The Account boundary rejects malformed references (STD-001)."""
+    with pytest.raises(ValueError, match="provider_id>/<model_id>"):
+        Account(name="x", default_model="no-slash")
+    with pytest.raises(ValueError, match="provider_id>/<model_id>"):
+        Account(name="x", default_model="p/a/b")
+    # None (no default) is always valid.
+    assert Account(name="x", default_model=None).default_model is None
 
 
 def test_remove_account_revokes_keys(service: AccountService) -> None:

@@ -185,8 +185,8 @@ def test_two_keys_see_different_account_views(proxy) -> None:
     view_b = client.get("/v1/models", headers=_bearer(key_b)).json()
     ids_a = {entry["id"] for entry in view_a["data"]}
     ids_b = {entry["id"] for entry in view_b["data"]}
-    assert ids_a == {f"{provider_a.id}/llama3"}
-    assert ids_b == {f"{provider_b.id}/mistral"}
+    assert ids_a == {"llama3"}
+    assert ids_b == {"mistral"}
 
 
 def test_model_outside_account_selection_is_not_reachable_over_http(proxy) -> None:

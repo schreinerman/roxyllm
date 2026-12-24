@@ -228,7 +228,13 @@ paths:
       description: >
         Returns the OpenAI-shaped model list restricted to the account's
         selection (HARD-004): only providers and models selected inside the
-        account are listed.
+        account are listed. Client-facing ``id`` values are unique model
+        handles (an operator alias when available, otherwise the model id),
+        never ``<provider_id>/<model_id>`` references. ``name`` and
+        ``aliases`` make the display name and aliases visible, ``default``
+        marks the account default, and the top-level ``default`` field is
+        the default handle (null when no model is reachable). Full
+        references remain accepted by chat completion for compatibility.
       security:
         - HTTPBearer: []
       responses:
@@ -238,20 +244,38 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [object, data]
+                required: [object, data, default]
                 properties:
                   object:
                     type: string
                     const: list
+                  default:
+                    type: [string, "null"]
+                    description: >
+                      Client-facing handle of the account's default model,
+                      or null when the account reaches no model.
                   data:
                     type: array
                     items:
                       type: object
-                      required: [id, object]
+                      required: [id, object, name, aliases, default]
                       properties:
                         id:
                           type: string
-                          description: Global model reference <provider_id>/<model_id>.
+                          description: >
+                            Unique client-facing model handle (alias when
+                            available, otherwise model id); no provider id.
+                        name:
+                          type: string
+                          description: Display label, including model aliases.
+                        aliases:
+                          type: array
+                          items:
+                            type: string
+                          description: Operator-defined aliases of the model.
+                        default:
+                          type: boolean
+                          description: Whether this is the account default model.
                         object:
                           type: string
                           const: model
@@ -259,7 +283,7 @@ paths:
                           type: integer
                         owned_by:
                           type: string
-                          description: Display name of the provider the model belongs to.
+                          description: Display name of the provider, not its id.
         "401":
           $ref: "#/components/responses/Unauthorized"
   /v1/chat/completions:
@@ -270,11 +294,11 @@ paths:
         Authenticates with the proxy key, checks that the requested model
         (body field "model", format <provider_id>/<model_id> OR a bare
         name that resolves to exactly one model of the account's selection
-        - a bare name matches the model id OR one of the model's
-        operator-defined aliases, Task #0019 ADR-0004 and Task #0032; an
-        account-level binding in "alias_targets", Task #0044, resolves a
-        bound name to its bound model even when several reachable models
-        share the name) is
+        - a bare name matches the model id, an operator-defined alias
+        (Task #0019 ADR-0004 and Task #0032), or the unique client-facing
+        handle returned by /v1/models (Task #0054); an account-level binding
+        in "alias_targets", Task #0044, resolves a bound name to its bound
+        model even when several reachable models share the name) is
         inside the account's selection (HARD-004), then forwards the
         request to the provider's OpenAI-compatible endpoint using the
         registered provider credential. A bare name matching no reachable
@@ -299,9 +323,11 @@ paths:
                 model:
                   type: string
                   description: >
-                    Global model reference <provider_id>/<model_id>, or a
-                    bare name (model id or operator-defined alias, Task
-                    #0032) that matches exactly one model of the account's
+                    Global model reference <provider_id>/<model_id>, a
+                    friendly <provider display name>/<model handle> selector
+                    from the opencode export, or a bare name (model id,
+                    operator-defined alias, or unique client handle, Task
+                    #0054) that matches exactly one model of the account's
                     selection (Task #0019, ADR-0004).
               additionalProperties: true
       responses:
@@ -365,7 +391,11 @@ paths:
         proxy key as apiKey (REQ-100 allows the account's own key in the
         export), and every model of the account with its parameters
         (input/output modalities, attachment, context/output limits).
-        Only the account's selection is exported (HARD-004); no provider
+        Provider and model map keys are friendly, unique client handles;
+        display names include aliases, and the root ``model`` selects the
+        account default (Task #0054). V2 ``modelID`` retains the full
+        reference for exact routing. Only the account's selection is
+        exported (HARD-004); no provider
         credential and no other key material is ever included (HARD-001,
         HARD-003). An account that reaches no model gets empty provider
         and providers objects and no model entry. The document carries
@@ -668,7 +698,11 @@ paths:
         explicit map replaces the bindings (every bound model must be
         reachable under the new selection, else 400); ``null`` keeps the
         current bindings and drops the ones the new selection makes
-        unreachable.
+        unreachable. The default model (``default_model``, Task #0051)
+        follows the same rules: an explicit reference must be reachable
+        under the new selection (else 400), an explicit ``null`` clears
+        it, an omitted field keeps the current default and drops it when
+        the new selection makes it unreachable (fail secure).
       security:
         - HTTPBearer: []
       parameters:
@@ -689,8 +723,10 @@ paths:
         "400":
           description: >
             The selection references unknown providers, malformed model
-            references, or alias bindings whose target model is not
-            reachable under the new selection (Task #0044).
+            references, alias bindings whose target model is not
+            reachable under the new selection (Task #0044), or a default
+            model that is not reachable under the new selection
+            (Task #0051).
           content:
             application/json:
               schema:
@@ -932,32 +968,38 @@ components:
         model:
           type: string
           description: >
-            Default model reference <provider_id>/<model_id> (the first
-            reachable model in sorted order). Absent when the account
-            reaches no model.
+            Default client selector <provider display name>/<model handle>:
+            the account's ``default_model`` when it is set and reachable
+            (Task #0051), otherwise the first reachable model in sorted
+            order (Task #0054). The stored default remains a full reference;
+            the export translates it to the friendly handle. Absent when the
+            account reaches no model.
         provider:
           type: object
           description: >
             One block per provider with at least one reachable model, in
             the opencode config format of the Task #0001 example (V1:
-            ``npm`` + ``options``). The latest opencode schema marks this
-            key deprecated but still accepts it; the block is kept so
-            older opencode versions keep working (Task #0017).
+            ``npm`` + ``options``). Map keys are friendly provider display
+            labels, not raw provider ids (Task #0054). The latest opencode
+            schema marks this key deprecated but still accepts it; the block
+            is kept so older opencode versions keep working (Task #0017).
           additionalProperties:
             $ref: "#/components/schemas/OpenConfigProvider"
         providers:
           type: object
           description: >
-            The SAME providers and models in the opencode config format
-            V2 (Task #0017): the successor key of the latest opencode
+            The SAME friendly provider/model keys in the opencode config
+            format V2 (Task #0017): the successor key of the latest opencode
             schema - ``package`` instead of ``npm``, ``settings`` instead
             of ``options``, and a per-model ``modelID`` carrying the FULL
-            reference <provider_id>/<model_id> (opencode sends it as the
-            request's model field, so the proxy routes unambiguously even
-            when the same model id exists on several reachable providers)
-            plus ``capabilities`` (input/output modalities).
-            Emitted alongside ``provider``; both blocks carry identical
-            provider/model keys, baseURL and apiKey.
+            reference <provider_id>/<model_id> for internal routing (opencode
+            sends it as the request's model field, so the proxy routes
+            unambiguously even when the same model id exists on several
+            reachable providers) plus ``capabilities`` (input/output
+            modalities). Emitted alongside ``provider``; both blocks carry
+            identical friendly provider/model keys, baseURL and apiKey.
+            Raw provider ids appear only in this internal routing field,
+            never in the client-facing map keys or display labels.
           additionalProperties:
             $ref: "#/components/schemas/OpenConfigProviderV2"
     OpenConfigProvider:
@@ -982,7 +1024,9 @@ components:
               description: The requesting client's own proxy key (REQ-100).
         models:
           type: object
-          description: Keyed by the provider's own model id.
+          description: >
+            Keyed by a globally unique client model handle (alias when
+            available, otherwise model id), shared with the V2 block.
           additionalProperties:
             $ref: "#/components/schemas/OpenConfigModel"
     OpenConfigProviderV2:
@@ -1008,7 +1052,9 @@ components:
               description: The requesting client's own proxy key (REQ-100).
         models:
           type: object
-          description: Keyed by the provider's own model id.
+          description: >
+            Keyed by the same globally unique client model handle as V1;
+            ``modelID`` is the separate internal routing reference.
           additionalProperties:
             $ref: "#/components/schemas/OpenConfigModelV2"
     OpenConfigModelV2:
@@ -1025,7 +1071,9 @@ components:
             the ADR-0004 follow-up).
         name:
           type: string
-          description: Display name of the model (model id if none).
+          description: >
+            Display label of the model, including its aliases when present
+            (model id if no display name exists).
         capabilities:
           type: object
           required: [input, output]
@@ -1056,7 +1104,9 @@ components:
       properties:
         name:
           type: string
-          description: Display name of the model (model id if none).
+          description: >
+            Display label of the model, including its aliases when present
+            (model id if no display name exists).
         modalities:
           type: object
           required: [input, output]
@@ -1221,7 +1271,7 @@ components:
           type: boolean
     Account:
       type: object
-      required: [id, name, provider_ids, model_refs, alias_targets]
+      required: [id, name, provider_ids, model_refs, alias_targets, default_model]
       properties:
         id:
           type: string
@@ -1249,6 +1299,14 @@ components:
             name (the same alias on several reachable models) routes to the
             operator's choice instead of answering 400. Bindings only take
             effect while the bound model stays reachable (HARD-004).
+        default_model:
+          type: [string, "null"]
+          description: >
+            Default model reference <provider_id>/<model_id> (Task
+            #0051) - the ``model`` entry of the account's
+            openconfig.json export; null = the first reachable model in
+            sorted order is used. Only effective while the model stays
+            reachable (HARD-004).
     AccountCreate:
       type: object
       required: [name]
@@ -1287,6 +1345,15 @@ components:
             makes unreachable are dropped); an object replaces them - every
             bound model must be reachable under the new selection or the
             request answers 400.
+        default_model:
+          type: [string, "null"]
+          description: >
+            Default model reference <provider_id>/<model_id> (Task
+            #0051): the ``model`` entry of the account's openconfig.json
+            export. Omitted keeps the current default (a default the new
+            selection makes unreachable is dropped - fail secure); an
+            explicit reference sets it (must be reachable under the new
+            selection, else 400); an explicit null clears it.
     ProxyKeyRecord:
       type: object
       description: >

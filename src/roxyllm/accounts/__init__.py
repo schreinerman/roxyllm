@@ -1,10 +1,11 @@
 """Account and proxy key management (REQ-003, REQ-004).
 
 Public API: ``AccountService``, ``AuthenticatedSession``, ``AccountError``,
-``generate_proxy_key``, ``PROXY_KEY_BYTES``.
+``generate_proxy_key``, ``PROXY_KEY_BYTES``, ``KEEP_DEFAULT_MODEL``.
 """
 
 from roxyllm.accounts.service import (
+    KEEP_DEFAULT_MODEL,
     PROXY_KEY_BYTES,
     AccountError,
     AccountService,
@@ -13,6 +14,7 @@ from roxyllm.accounts.service import (
 )
 
 __all__ = [
+    KEEP_DEFAULT_MODEL,
     PROXY_KEY_BYTES,
     "AccountError",
     "AccountService",

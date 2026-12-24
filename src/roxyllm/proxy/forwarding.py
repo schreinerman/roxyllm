@@ -58,6 +58,7 @@ from roxyllm.bridge.service import BRIDGE_PROVIDER_TYPE
 from roxyllm.bridge.transport import BridgeUnavailable
 from roxyllm.providers.http import auth_headers, make_client
 from roxyllm.providers.registry import ProviderRegistry
+from roxyllm.proxy.model_views import client_model_views, matching_client_models
 from roxyllm.storage.models import Account
 
 #: Path of the OpenAI-compatible chat completions endpoint every built-in
@@ -242,21 +243,27 @@ class RequestForwarder:
             if own_client and not shared_client:
                 client.close()
 
+    def _client_views(self, account: Account):
+        """The current account-scoped friendly handles for request resolution."""
+        return client_model_views(
+            account,
+            self._providers.config.list_models(),
+            self._providers.config.list_providers(),
+        )
+
     def _parse_model_ref(self, account: Account, body: dict) -> tuple[str, str]:
         """Extract ``(<provider_id>, <model_id>)`` from the request body.
 
-        ``model`` is the global reference ``<provider_id>/<model_id>`` or -
-        for client convenience (Task #0019, ADR-0004; OpenCode sends the
-        bare model id of its config) - a bare name, which resolves to the
-        unique matching model inside the account's selection. A bare name
-        matches the model id OR one of the model's operator-defined
-        aliases (Task #0032).
+        Full references remain valid. Task #0054 also accepts the friendly
+        provider/model selectors and unique bare handles returned to clients;
+        legacy opencode sends the latter as a bare model name. Every form is
+        resolved inside the account's selection (HARD-004).
         """
         model_ref = body.get("model")
         if not isinstance(model_ref, str) or not model_ref.strip():
             raise InvalidModelReference(
                 'request body must contain a non-empty "model" field: '
-                "<provider_id>/<model_id> or a unique model id"
+                "<provider_id>/<model_id> or a unique client model handle"
             )
         ref = model_ref.strip()
         provider_id, separator, model_id = ref.partition("/")
@@ -267,6 +274,16 @@ class RequestForwarder:
                 'request body field "model" must have the format '
                 "<provider_id>/<model_id>"
             )
+        # A selected raw provider id always means a full reference. Otherwise
+        # try the friendly selector first; an unknown raw ref still follows
+        # the existing not-reachable path below.
+        if provider_id not in account.provider_ids:
+            matches = matching_client_models(self._client_views(account), ref)
+            if len(matches) == 1:
+                model = matches[0].model
+                return model.provider_id, model.model_id
+            if len(matches) > 1:  # pragma: no cover - allocator guarantees uniqueness
+                raise InvalidModelReference(f'model selector "{ref}" is ambiguous')
         return provider_id, model_id
 
     def _resolve_bare_name(self, account: Account, name: str) -> tuple[str, str]:
@@ -284,8 +301,9 @@ class RequestForwarder:
         answers like any unreachable model (403, no existence oracle,
         STD-001); several matches (the same name on several reachable
         models, and no binding) answer 400 listing the account's own full
-        references - the client can already see them via ``GET /v1/models``,
-        so nothing leaks (HARD-003/STD-001).
+        references for disambiguation. Task #0054 friendly handles are
+        resolved first when unique; shared original names keep this behaviour
+        (HARD-003/STD-001).
         """
         bound = account.alias_targets.get(name)
         if bound is not None:
@@ -296,6 +314,15 @@ class RequestForwarder:
             # the selection changed underneath a kept binding): answer like
             # any unreachable model - no existence oracle.
             raise ModelNotReachable("model is not reachable for this account")
+        # Task #0054: a unique exported handle is an exact client-facing
+        # route. Shared original names are deliberately not assigned as
+        # handles, so they still reach the existing ambiguity logic below.
+        client_matches = matching_client_models(self._client_views(account), name)
+        if len(client_matches) == 1:
+            model = client_matches[0].model
+            return model.provider_id, model.model_id
+        if len(client_matches) > 1:  # pragma: no cover - allocator guarantees uniqueness
+            raise InvalidModelReference(f'model handle "{name}" is ambiguous')
         matches = [
             model
             for model in self._providers.config.list_models()

@@ -26,6 +26,12 @@ from roxyllm.storage.store import ConfigStore, StorageError
 #: STD-001; storage conventions knowledge: keys must be high-entropy).
 PROXY_KEY_BYTES = 32
 
+#: Sentinel for ``set_selection(default_model=...)`` (Task #0051): the
+#: caller did not mention the default model, so the current one is kept
+#: (and dropped when the new selection makes it unreachable). ``None``
+#: explicitly CLEARS the default; a string sets it.
+KEEP_DEFAULT_MODEL: object = object()
+
 
 class AccountError(Exception):
     """Account / proxy key management error.
@@ -97,6 +103,7 @@ class AccountService:
         provider_ids: list[str] | None = None,
         model_refs: list[str] | None = None,
         alias_targets: dict[str, str] | None = None,
+        default_model: object = KEEP_DEFAULT_MODEL,
     ) -> Account:
         """Replace the account's provider/model selection (REQ-004).
 
@@ -113,6 +120,16 @@ class AccountService:
           selection makes unreachable (a binding to a deselected model
           would otherwise route requests to a model the account may not
           use - fail secure, no stale operator data).
+
+        ``default_model`` (Task #0051) is the account's preferred model
+        reference for the openconfig export:
+
+        - ``KEEP_DEFAULT_MODEL`` (omitted) keeps the current default and
+          DROPS it when the new selection makes it unreachable (fail
+          secure, same rule as the alias bindings);
+        - ``None`` explicitly CLEARS the default;
+        - a string sets it - the model must be reachable under the new
+          selection (``AccountError`` otherwise, STD-001 boundary check).
         """
         account = self._require_account(account_id)
         new_provider_ids = account.provider_ids if provider_ids is None else list(provider_ids)
@@ -122,8 +139,12 @@ class AccountService:
             new_alias_targets = dict(account.alias_targets)
         else:
             new_alias_targets = dict(alias_targets)
+        new_default_model = self._resolve_default_model(
+            account, default_model, new_provider_ids, new_model_refs
+        )
         # Constructing the Account runs the boundary validation (format of
-        # every alias binding, STD-001); malformed values raise here.
+        # every alias binding and of the default model, STD-001); malformed
+        # values raise here.
         try:
             updated = Account(
                 id=account.id,
@@ -131,13 +152,59 @@ class AccountService:
                 provider_ids=new_provider_ids,
                 model_refs=new_model_refs,
                 alias_targets=new_alias_targets,
+                default_model=new_default_model,
             )
         except ValueError as exc:
-            raise AccountError(f"invalid alias_targets: {exc}") from exc
+            raise AccountError(f"invalid account selection update: {exc}") from exc
         self._apply_alias_target_reachability(updated, explicit=alias_targets is not None)
         # Update in place: the proxy keys bound to the account survive the
         # selection change (remove+add would cascade-delete them).
         return self.config.update_account(updated)
+
+    def _resolve_default_model(
+        self,
+        account: Account,
+        default_model: object,
+        provider_ids: list[str],
+        model_refs: list[str],
+    ) -> str | None:
+        """Resolve the new ``default_model`` for a selection update.
+
+        Applies the Task #0051 semantics: keep-and-drop-when-unreachable
+        (the default ``KEEP_DEFAULT_MODEL``), explicit clear (``None``),
+        or explicit set (a string that must be reachable under the new
+        selection - ``AccountError`` otherwise, STD-001/HARD-004).
+        """
+        selection = Account(
+            id=account.id,
+            name=account.name,
+            provider_ids=provider_ids,
+            model_refs=model_refs,
+        )
+        if default_model is KEEP_DEFAULT_MODEL:
+            current = account.default_model
+            if current is not None:
+                provider_id, _, _ = current.partition("/")
+                if not selection.allows(provider_id, current):
+                    return None  # fail secure: drop an unreachable default
+            return current
+        if default_model is None:
+            return None
+        if not isinstance(default_model, str):
+            raise AccountError("default_model must be a <provider_id>/<model_id> reference")
+        ref = default_model.strip()
+        if not ref:
+            return None  # empty string clears the default (Web UI drop-down)
+        provider_id, separator, model_id = ref.partition("/")
+        if not separator or not provider_id or not model_id:
+            raise AccountError(
+                "default_model must have the format <provider_id>/<model_id>"
+            )
+        if not selection.allows(provider_id, ref):
+            raise AccountError(
+                f"default model '{ref}' is not reachable under the new selection"
+            )
+        return ref
 
     def _apply_alias_target_reachability(self, account: Account, *, explicit: bool) -> None:
         """Enforce HARD-004 on the account's alias bindings (Task #0044).

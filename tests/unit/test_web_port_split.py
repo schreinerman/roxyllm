@@ -211,7 +211,7 @@ def test_web_interface_openconfig_points_at_proxy_port(
     )
     assert response.status_code == 200, response.text
     document = response.json()
-    base_url = document["provider"][provider_id]["options"]["baseURL"]
+    base_url = document["provider"]["Stub Provider"]["options"]["baseURL"]
     assert base_url == expected_base
     # The web port itself never leaks into the export.
     assert ":80/" not in base_url

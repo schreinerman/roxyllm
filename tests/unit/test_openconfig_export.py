@@ -200,8 +200,8 @@ def test_export_matches_the_opencode_example_shape(environment) -> None:
     assert_matches_shape(OPENCODE_EXAMPLE, document)
     # ... and the concrete values of this account.
     assert document["$schema"] == "https://opencode.ai/config.json"
-    assert document["model"] == f"{provider_a.id}/llama3"
-    block = document["provider"][provider_a.id]
+    assert document["model"] == "Backend A/llama3"
+    block = document["provider"]["Backend A"]
     assert block["npm"] == "@ai-sdk/openai-compatible"
     assert block["name"] == "Backend A"
     assert set(block["models"]) == {"llama3"}
@@ -209,7 +209,7 @@ def test_export_matches_the_opencode_example_shape(environment) -> None:
 
 def test_export_model_parameters_carry_over(environment) -> None:
     client, key_a, _, _, provider_a, _ = environment
-    entry = _export(client, key_a)["provider"][provider_a.id]["models"]["llama3"]
+    entry = _export(client, key_a)["provider"]["Backend A"]["models"]["llama3"]
     assert entry["name"] == "Llama 3 70B"  # display name of the model
     assert entry["modalities"] == {"input": ["text", "image"], "output": ["text"]}
     assert entry["attachment"] is True
@@ -220,10 +220,85 @@ def test_export_default_model_is_deterministic_and_reachable(environment) -> Non
     client, key_a, key_b, _, provider_a, provider_b = environment
     # Account B: all models of provider B, one model -> default is that model.
     document = _export(client, key_b)
-    assert document["model"] == f"{provider_b.id}/mistral"
-    assert set(document["provider"]) == {provider_b.id}
+    assert document["model"] == "Backend B/mistral"
+    assert set(document["provider"]) == {"Backend B"}
     # Account A: only llama3 is reachable -> default is llama3, not qwen3.
-    assert _export(client, key_a)["model"] == f"{provider_a.id}/llama3"
+    assert _export(client, key_a)["model"] == "Backend A/llama3"
+
+
+def test_export_uses_the_account_default_model(tmp_path: Path) -> None:
+    """Task #0051: the account's default model becomes the export ``model``.
+
+    End-to-end: the operator picks the default through the account
+    selection (the same path the management API and the Web UI drop-down
+    use), a client downloads the export with its proxy key and gets the
+    picked model - not the sorted-first fallback.
+    """
+    config = ConfigStore(directory=tmp_path)
+    secrets = SecretsStore(directory=tmp_path)
+    registry = ProviderRegistry(config, secrets)
+    provider = registry.register(
+        type="ollama", name="Backend P", base_url="http://p.example", credential="cred-p"
+    )
+    config.upsert_model(ModelInfo(provider_id=provider.id, model_id="llama3"))
+    config.upsert_model(ModelInfo(provider_id=provider.id, model_id="qwen3"))
+    accounts = AccountService(config)
+    account = accounts.create_account("team-dm", provider_ids=[provider.id])
+    key = accounts.create_proxy_key(account.id)
+    # Without a default the export stays deterministic (sorted order).
+    client = TestClient(create_app(config=config, secrets=secrets))
+    assert _export(client, key)["model"] == "Backend P/llama3"
+    # The operator picks qwen3 as the account default ...
+    accounts.set_selection(account.id, default_model=f"{provider.id}/qwen3")
+    # ... and every client of the account gets it as its default model.
+    assert _export(client, key)["model"] == "Backend P/qwen3"
+    # Clearing the default falls back to the sorted order again.
+    accounts.set_selection(account.id, default_model=None)
+    assert _export(client, key)["model"] == "Backend P/llama3"
+
+
+def test_export_default_model_never_escapes_the_selection() -> None:
+    """Task #0051 + HARD-004: a stale default never exports an unreachable model.
+
+    ``build_openconfig`` re-checks the default against the reachable set -
+    a default outside the account's selection falls back to the first
+    reachable model in sorted order (fail secure).
+    """
+    from roxyllm.proxy.openconfig import build_openconfig
+    from roxyllm.storage.models import Account, Provider
+
+    provider = Provider(id="p1", type="ollama", name="P", base_url="http://p.example")
+    models = [
+        ModelInfo(provider_id="p1", model_id="llama3"),
+        ModelInfo(provider_id="p1", model_id="qwen3"),
+    ]
+    # Default set but the explicit selection excludes it -> fallback.
+    account = Account(
+        id="a1",
+        name="team",
+        provider_ids=["p1"],
+        model_refs=["p1/llama3"],
+        default_model="p1/qwen3",
+    )
+    document = build_openconfig(
+        account=account,
+        models=models,
+        providers=[provider],
+        api_key="client-key",
+        base_url="http://proxy.example",
+    )
+    assert document["model"] == "P/llama3"
+    # A reachable default wins over the sorted order.
+    account.default_model = "p1/qwen3"
+    account.model_refs = []
+    document = build_openconfig(
+        account=account,
+        models=models,
+        providers=[provider],
+        api_key="client-key",
+        base_url="http://proxy.example",
+    )
+    assert document["model"] == "P/qwen3"
 
 
 # --- REQ-005: proxy baseURL and the client's own key --------------------------------
@@ -258,12 +333,12 @@ def test_export_is_scoped_to_the_account(environment) -> None:
     document_a = _export(client, key_a)
     # Only the selected provider/model of account A - qwen3 and all of
     # provider B are outside the selection and must not appear at all.
-    assert set(document_a["provider"]) == {provider_a.id}
-    assert set(document_a["provider"][provider_a.id]["models"]) == {"llama3"}
+    assert set(document_a["provider"]) == {"Backend A"}
+    assert set(document_a["provider"]["Backend A"]["models"]) == {"llama3"}
     assert "qwen3" not in json.dumps(document_a)
     assert provider_b.id not in json.dumps(document_a)
     # Account B sees only its own provider.
-    assert set(_export(client, key_b)["provider"]) == {provider_b.id}
+    assert set(_export(client, key_b)["provider"]) == {"Backend B"}
 
 
 def test_export_of_an_account_without_selection_is_empty_but_authenticated(
@@ -291,8 +366,8 @@ def test_export_carries_the_v2_providers_block(environment) -> None:
     """
     client, key_a, _, _, provider_a, _ = environment
     document = _export(client, key_a)
-    assert set(document["providers"]) == {provider_a.id}
-    block = document["providers"][provider_a.id]
+    assert set(document["providers"]) == {"Backend A"}
+    block = document["providers"]["Backend A"]
     assert block["package"] == "@ai-sdk/openai-compatible"
     assert block["name"] == "Backend A"
     assert block["settings"]["baseURL"] == "http://testserver/v1"
@@ -302,7 +377,7 @@ def test_export_carries_the_v2_providers_block(environment) -> None:
 
 def test_export_v2_model_entry_carries_full_reference_and_parameters(environment) -> None:
     client, key_a, _, _, provider_a, _ = environment
-    entry = _export(client, key_a)["providers"][provider_a.id]["models"]["llama3"]
+    entry = _export(client, key_a)["providers"]["Backend A"]["models"]["llama3"]
     # modelID is what opencode sends to the proxy: the FULL reference, so
     # routing stays unambiguous even with same-named models on several
     # reachable providers (the ADR-0004 follow-up).

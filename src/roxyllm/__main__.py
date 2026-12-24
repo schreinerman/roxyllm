@@ -31,7 +31,7 @@ import os
 import sys
 
 from roxyllm import __version__
-from roxyllm.accounts import AccountError, AccountService
+from roxyllm.accounts import KEEP_DEFAULT_MODEL, AccountError, AccountService
 from roxyllm.bridge import BridgeError, BridgeService
 from roxyllm.discovery import ModelDiscovery
 from roxyllm.providers import ProviderError, ProviderRegistry
@@ -166,17 +166,32 @@ def _cmd_account_list(args: argparse.Namespace) -> int:
             print(f"  provider: {provider_id}")
         for model_ref in account.model_refs:
             print(f"  model:    {model_ref}")
+        if account.default_model:
+            print(f"  default:  {account.default_model}")
     return 0
 
 
 def _cmd_account_select(args: argparse.Namespace) -> int:
     service = AccountService(ConfigStore())
+    # Task #0051: --default-model sets the default (must be reachable),
+    # --clear-default-model clears it, neither keeps the current one.
+    if args.clear_default_model:
+        default_model: object = None
+    elif args.default_model:
+        default_model = args.default_model
+    else:
+        default_model = KEEP_DEFAULT_MODEL
     account = service.set_selection(
-        args.account_id, provider_ids=args.provider_id, model_refs=args.model_ref
+        args.account_id,
+        provider_ids=args.provider_id,
+        model_refs=args.model_ref,
+        default_model=default_model,
     )
+    default_text = account.default_model or "(auto: first reachable model)"
     print(
         f"account {account.id} selection updated: "
-        f"providers={len(account.provider_ids)} models={len(account.model_refs)}"
+        f"providers={len(account.provider_ids)} models={len(account.model_refs)} "
+        f"default_model={default_text}"
     )
     return 0
 
@@ -564,6 +579,23 @@ def build_parser() -> argparse.ArgumentParser:
     )
     account_select.add_argument(
         "--model-ref", action="append", default=None, help="selected model reference (repeatable)"
+    )
+    account_select.add_argument(
+        "--default-model",
+        default=None,
+        help=(
+            "default model reference <provider_id>/<model_id> (Task #0051; "
+            "the ``model`` entry of the account's openconfig.json export; "
+            "must be reachable under the new selection)"
+        ),
+    )
+    account_select.add_argument(
+        "--clear-default-model",
+        action="store_true",
+        help=(
+            "clear the default model (Task #0051; the export falls back to "
+            "the first reachable model)"
+        ),
     )
     account_select.set_defaults(func=_cmd_account_select)
 

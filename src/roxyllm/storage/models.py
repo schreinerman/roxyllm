@@ -163,6 +163,13 @@ class Account(BaseModel):
     alias on several reachable models) route to the operator's choice
     instead of answering 400 (ADR-0004/ADR-0005). A binding only takes
     effect while the bound model stays reachable (HARD-004 stays in force).
+
+    ``default_model`` (Task #0051) is the account's preferred model
+    reference ``<provider_id>/<model_id>`` - the ``model`` entry of the
+    account's openconfig.json export (null = the first reachable model in
+    sorted order). Like the alias bindings it only takes effect while the
+    model stays reachable (HARD-004); ``AccountService`` drops an
+    unreachable default when the selection changes (fail secure).
     """
 
     id: str = Field(default_factory=_new_id)
@@ -171,6 +178,8 @@ class Account(BaseModel):
     model_refs: list[str] = Field(default_factory=list)
     #: Alias name -> ``<provider_id>/<model_id>`` (Task #0044, ADR-0005).
     alias_targets: dict[str, str] = Field(default_factory=dict)
+    #: Default model reference for the openconfig export (Task #0051).
+    default_model: str | None = None
 
     @field_validator("name")
     @classmethod
@@ -207,6 +216,26 @@ class Account(BaseModel):
                 )
             cleaned[name] = f"{provider_id}/{model_id}"
         return cleaned
+
+    @field_validator("default_model")
+    @classmethod
+    def _valid_default_model(cls, value: str | None) -> str | None:
+        """Validate the account default model reference (Task #0051, STD-001).
+
+        ``None`` (no default) is kept; a value must be a full
+        ``<provider_id>/<model_id>`` reference with both sides non-empty.
+        Whether the model is reachable is a SELECTION question, checked by
+        ``AccountService``.
+        """
+        if value is None:
+            return None
+        cleaned = value.strip()
+        provider_id, separator, model_id = cleaned.partition("/")
+        if not separator or not provider_id or not model_id or "/" in model_id:
+            raise ValueError(
+                "default_model must have the format <provider_id>/<model_id>"
+            )
+        return f"{provider_id}/{model_id}"
 
     def allows_model(self, model_ref: str) -> bool:
         """True if the given ``<provider_id>/<model_id>`` reference is allowed.

@@ -196,7 +196,9 @@
     belong to an account and only reach what the account selects (HARD-004).
     An empty selection reaches nothing. Models are grouped by provider and
     show their aliases; when several selected models share a name, pick the
-    provider + model that name routes to (Task #0044).</p>
+    provider + model that name routes to (Task #0044). The default-model
+    drop-down picks the model a client receives as its default from
+    openconfig.json (Task #0051).</p>
     <form id="account-form" class="row">
       <div>
         <label for="a-name">Account name</label>
@@ -555,6 +557,47 @@ function renderParamForm(td, provider, m) {
   });
 }
 
+/* Task #0051: the account's default model - a drop-down listing every
+   model the CURRENT checkbox selection reaches (same candidates as the
+   alias bindings); the pick becomes the ``model`` entry of the account's
+   openconfig.json export. "(auto)" clears it (the export then falls back
+   to the first reachable model in sorted order). */
+function renderDefaultModel(card, account) {
+  const area = card.querySelector(".default-area");
+  if (!area) return;
+  const candidates = reachableCandidates(card);
+  let html = '<div style="margin-top:10px"><strong>Default model</strong> ' +
+    '<span class="muted">- the model a client gets as its default from ' +
+    "openconfig.json:</span></div>" +
+    '<div class="alias-row"><select class="default-model-select" ' +
+    'aria-label="Default model for openconfig.json export">' +
+    '<option value="">(auto - first reachable model in sorted order)</option>' +
+    candidates.map((c) =>
+      '<option value="' + esc(c.model.ref) + '"' +
+      (c.model.ref === account.default_model ? " selected" : "") + ">" +
+      esc(c.provider.name) + " / " + esc(c.model.model_id) + "</option>").join("") +
+    "</select></div>";
+  area.innerHTML = html;
+}
+
+/* Reachable candidates mirror Account.allows (HARD-004): the providers
+   AND models picked in the card's checkboxes. Shared by the ambiguous-
+   name bindings (Task #0044) and the default-model drop-down (Task #0051). */
+function reachableCandidates(card) {
+  const providerIds = Array.from(card.querySelectorAll(".sel-provider:checked"))
+    .map((el) => el.value);
+  const modelRefs = Array.from(card.querySelectorAll(".sel-model:checked"))
+    .map((el) => el.value);
+  const candidates = [];
+  for (const p of state.providers) {
+    if (!providerIds.includes(p.id)) continue;
+    for (const m of (state.modelsByProvider[p.id] || [])) {
+      if (!modelRefs.length || modelRefs.includes(m.ref)) candidates.push({ provider: p, model: m });
+    }
+  }
+  return candidates;
+}
+
 /* Task #0044: ambiguous name bindings. When several models reachable by
    the account's CURRENT checkbox selection share a bare name (model id
    or alias), a chat request with that name would answer 400. Render one
@@ -564,19 +607,7 @@ function renderParamForm(td, provider, m) {
 function renderAccountAliases(card, account) {
   const area = card.querySelector(".alias-area");
   if (!area) return;
-  const providerIds = Array.from(card.querySelectorAll(".sel-provider:checked"))
-    .map((el) => el.value);
-  const modelRefs = Array.from(card.querySelectorAll(".sel-model:checked"))
-    .map((el) => el.value);
-  // Reachable candidates mirror Account.allows (HARD-004): provider
-  // selected AND (no explicit model selection OR the ref is selected).
-  const candidates = [];
-  for (const p of state.providers) {
-    if (!providerIds.includes(p.id)) continue;
-    for (const m of (state.modelsByProvider[p.id] || [])) {
-      if (!modelRefs.length || modelRefs.includes(m.ref)) candidates.push({ provider: p, model: m });
-    }
-  }
+  const candidates = reachableCandidates(card);
   // Map every bare name (model id + aliases) to the candidates matching it.
   const byName = {};
   for (const c of candidates) {
@@ -647,18 +678,22 @@ function renderAccounts() {
       '<div style="margin:6px 0"><strong>Models</strong> ' +
       '<span class="muted">(grouped by provider)</span></div>' +
       (modelGroups || '<span class="muted">register a provider and scan its models first</span>') +
+      '<div class="default-area"></div>' +
       '<div class="alias-area"></div>' +
       '<div class="actions">' +
       '<button class="small" data-act="save">Save selection</button>' +
       '<button class="small danger" data-act="remove">Delete account</button></div>';
-    // Re-evaluate the ambiguous-name drop-downs on every selection change
-    // (only the alias area re-renders - the checkbox state is kept).
+    // Re-evaluate the default-model and ambiguous-name drop-downs on every
+    // selection change (only those areas re-render - the checkbox state is
+    // kept).
     card.addEventListener("change", (e) => {
       if (e.target.classList && (e.target.classList.contains("sel-provider") ||
           e.target.classList.contains("sel-model"))) {
+        renderDefaultModel(card, a);
         renderAccountAliases(card, a);
       }
     });
+    renderDefaultModel(card, a);
     renderAccountAliases(card, a);
     card.querySelector('[data-act=save]').addEventListener("click", async () => {
       const providerIds = Array.from(card.querySelectorAll(".sel-provider:checked"))
@@ -672,9 +707,17 @@ function renderAccounts() {
       card.querySelectorAll(".alias-target").forEach((sel) => {
         if (sel.value) aliasTargets[sel.dataset.alias] = sel.value;
       });
+      // Default model (Task #0051): the drop-down always sends the field -
+      // a reference sets it, the "(auto)" placeholder (empty value) clears
+      // it (explicit null; the server would drop an unreachable default
+      // anyway, so a stale pick can never survive a selection change).
+      const defaultModelSel = card.querySelector(".default-model-select");
+      const defaultModel = defaultModelSel && defaultModelSel.value
+        ? defaultModelSel.value : null;
       try {
         await api("PUT", "/api/v1/accounts/" + encodeURIComponent(a.id) + "/selection",
-          { provider_ids: providerIds, model_refs: modelRefs, alias_targets: aliasTargets });
+          { provider_ids: providerIds, model_refs: modelRefs, alias_targets: aliasTargets,
+            default_model: defaultModel });
         await refreshAll();
         setStatus("selection saved for " + a.name, "ok");
       } catch (err) { setStatus("save failed: " + err.message, "err"); }

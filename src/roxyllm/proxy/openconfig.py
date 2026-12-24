@@ -15,15 +15,18 @@ recognizes the exported providers:
   PROXY's own ``baseURL`` (never the upstream provider URL) and the
   requesting client's own proxy key as ``apiKey``;
 - ``providers`` (V2, the successor key of the latest opencode schema):
-  the SAME providers and models with ``package``/``settings`` and a
-  per-model ``modelID`` (the id opencode sends to the provider) plus
-  ``capabilities`` (input/output modalities). Both blocks always carry
-  identical provider/model keys, baseURL and apiKey;
+  the SAME friendly providers and models with ``package``/``settings`` and
+  a per-model ``modelID`` (the full internal reference opencode sends to
+  the proxy) plus ``capabilities`` (input/output modalities). Both blocks
+  always carry identical provider/model keys, baseURL and apiKey;
 - one entry per reachable model with its parameters: input/output
   modalities, attachment flag (V1 block only - the V2 model schema has
   no attachment field), and the context/output limits;
-- ``model``: the default model reference ``<provider_id>/<model_id>``
-  (the first reachable model in sorted order).
+- friendly provider/model map keys and display labels (Task #0054), with
+  aliases visible and globally unique model handles;
+- ``model``: the friendly selector of the account's ``default_model``
+  (Task #0051) when it is set and reachable, otherwise the first reachable
+  model in sorted order.
 
 Security design (REQ-100, HARD-001, HARD-003):
 
@@ -39,6 +42,7 @@ Security design (REQ-100, HARD-001, HARD-003):
 
 from __future__ import annotations
 
+from roxyllm.proxy.model_views import client_model_views, default_client_model
 from roxyllm.storage.models import Account, ModelInfo, Provider
 
 #: The opencode config schema every export declares (Task #0001 example).
@@ -69,10 +73,10 @@ def _limit_entry(model: ModelInfo) -> dict[str, int]:
     return limit
 
 
-def _model_entry(model: ModelInfo) -> dict:
+def _model_entry(model: ModelInfo, label: str | None = None) -> dict:
     """One model entry in the opencode config format (Task #0001 example)."""
     entry: dict = {
-        "name": model.display_name or model.model_id,
+        "name": label or model.display_name or model.model_id,
         "modalities": {
             "input": [modality.value for modality in model.input_modalities],
             "output": [modality.value for modality in model.output_modalities],
@@ -85,7 +89,7 @@ def _model_entry(model: ModelInfo) -> dict:
     return entry
 
 
-def _model_entry_v2(model: ModelInfo) -> dict:
+def _model_entry_v2(model: ModelInfo, label: str | None = None) -> dict:
     """One model entry in the opencode config format V2 (Task #0017).
 
     ``modelID`` is the id opencode sends to the provider (verified with
@@ -94,15 +98,15 @@ def _model_entry_v2(model: ModelInfo) -> dict:
     ``<provider_id>/<model_id>``, so the proxy routes the request
     unambiguously even when the same model id exists on several
     reachable providers of the account (the ADR-0004 follow-up). The
-    models-map key stays the bare model id (the opencode-internal
-    handle, same as in the V1 block).
+    models-map key is the friendly client handle from Task #0054, shared
+    with the V1 block; the display label includes aliases.
 
     The V2 model schema has no ``attachment`` field, so the attachment
     flag lives in the V1 block only.
     """
     entry: dict = {
         "modelID": model.ref,
-        "name": model.display_name or model.model_id,
+        "name": label or model.display_name or model.model_id,
         "capabilities": {
             "input": [modality.value for modality in model.input_modalities],
             "output": [modality.value for modality in model.output_modalities],
@@ -134,19 +138,17 @@ def build_openconfig(
     (the successor key of the latest opencode schema). Both blocks
     always carry identical provider/model keys, baseURL and apiKey.
     """
-    providers_by_id = {provider.id: provider for provider in providers}
+    views = client_model_views(account, models, providers)
     provider_blocks: dict[str, dict] = {}
     provider_blocks_v2: dict[str, dict] = {}
-    reachable = reachable_models(account, models)
-    for model in reachable:
-        provider = providers_by_id.get(model.provider_id)
-        if provider is None:  # pragma: no cover - allows() implies a selected provider
-            continue
+    for view in views:
+        provider = view.provider
+        provider_name = provider.name or view.provider_handle
         block = provider_blocks.setdefault(
-            provider.id,
+            view.provider_handle,
             {
                 "npm": OPENAI_COMPATIBLE_NPM,
-                "name": provider.name,
+                "name": provider_name,
                 "options": {
                     "baseURL": f"{base_url}/v1",
                     "apiKey": api_key,
@@ -154,11 +156,11 @@ def build_openconfig(
                 "models": {},
             },
         )
-        block["models"][model.model_id] = _model_entry(model)
+        block["models"][view.handle] = _model_entry(view.model, view.label)
         block_v2 = provider_blocks_v2.setdefault(
-            provider.id,
+            view.provider_handle,
             {
-                "name": provider.name,
+                "name": provider_name,
                 "package": OPENAI_COMPATIBLE_NPM,
                 "settings": {
                     "baseURL": f"{base_url}/v1",
@@ -167,12 +169,15 @@ def build_openconfig(
                 "models": {},
             },
         )
-        block_v2["models"][model.model_id] = _model_entry_v2(model)
+        block_v2["models"][view.handle] = _model_entry_v2(view.model, view.label)
     document: dict = {
         "$schema": OPENCONFIG_SCHEMA,
         "provider": provider_blocks,
         "providers": provider_blocks_v2,
     }
-    if reachable:
-        document["model"] = reachable[0].ref
+    default = default_client_model(account, views)
+    if default is not None:
+        # The stored default remains a full reference; only the exported
+        # selector is translated to the friendly client handle (Task #0054).
+        document["model"] = default.selector
     return document
