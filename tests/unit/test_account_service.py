@@ -320,6 +320,33 @@ def test_revoke_key(service: AccountService) -> None:
     assert not service.revoke_key(record.key_id)
 
 
+def test_rotate_key_replaces_only_the_selected_key(
+    service: AccountService, config: ConfigStore, tmp_path: Path
+) -> None:
+    account = service.create_account("team-a")
+    old_key = service.create_proxy_key(account.id, label="client-a")
+    other_key = service.create_proxy_key(account.id, label="client-b")
+    old_record = service.authenticate(old_key).key_record
+
+    new_key = service.rotate_key(old_record.key_id)
+
+    assert new_key != old_key
+    assert service.authenticate(old_key) is None
+    rotated_session = service.authenticate(new_key)
+    assert rotated_session is not None
+    assert rotated_session.account.id == account.id
+    assert rotated_session.key_record.key_id == old_record.key_id
+    assert rotated_session.key_record.label == "client-a"
+    assert service.authenticate(other_key) is not None
+    assert len(service.list_keys(account.id)) == 2
+    assert new_key not in (tmp_path / "config.json").read_text(encoding="utf-8")
+
+
+def test_rotate_key_rejects_an_unknown_key_id(service: AccountService) -> None:
+    with pytest.raises(AccountError, match="does not exist"):
+        service.rotate_key("missing-key")
+
+
 # --- Selection semantics (HARD-004) ----------------------------------------------
 
 

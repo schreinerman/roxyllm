@@ -75,10 +75,11 @@ import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, Security
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
 from roxyllm import __version__
-from roxyllm.accounts import AccountService, AuthenticatedSession
+from roxyllm.accounts import AccountError, AccountService, AuthenticatedSession
 from roxyllm.bridge.registry import BridgeRegistry
 from roxyllm.bridge.server import HELLO_TIMEOUT, build_bridge_router
 from roxyllm.bridge.service import BridgeService
@@ -115,6 +116,12 @@ class ExportRequest:
     """
 
     session: AuthenticatedSession
+    api_key: str
+
+
+class ApiKeyRotated(BaseModel):
+    """One-time plaintext delivery after rotating the current client key."""
+
     api_key: str
 
 
@@ -261,9 +268,14 @@ def create_app(
     bridge_service = services.bridge_service
     activity = services.activity
 
+    # Task #0066: disable FastAPI's automatic documentation surface.
     app = FastAPI(
         title="roxyllm",
         version=__version__,
+        openapi_url=None,
+        docs_url=None,
+        redoc_url=None,
+        swagger_ui_oauth2_redirect_url=None,
         description=(
             "Proxy in front of heterogeneous LLM providers. Clients "
             "authenticate with proxy keys; requests are forwarded with the "
@@ -335,11 +347,19 @@ def create_app(
         session = _resolve_session(credentials, request)
         return ExportRequest(session=session, api_key=credentials.credentials)
 
-    @app.get("/health", summary="Liveness probe (no authentication)")
+    @app.get(
+        "/health",
+        operation_id="health",
+        summary="Liveness probe (no authentication)",
+    )
     def health() -> dict[str, str]:
         return {"status": "ok"}
 
-    @app.get("/v1/models", summary="Account-scoped model list (REQ-004)")
+    @app.get(
+        "/v1/models",
+        operation_id="listModels",
+        summary="Account-scoped model list (REQ-004)",
+    )
     def list_models(
         session: Annotated[AuthenticatedSession, Depends(require_session)],
     ) -> dict:
@@ -367,7 +387,11 @@ def create_app(
             "data": data,
         }
 
-    @app.post("/v1/chat/completions", summary="Forwarded chat completion (REQ-003)")
+    @app.post(
+        "/v1/chat/completions",
+        operation_id="chatCompletions",
+        summary="Forwarded chat completion (REQ-003)",
+    )
     async def chat_completions(
         request: Request,
         session: Annotated[AuthenticatedSession, Depends(require_session)],
@@ -384,13 +408,26 @@ def create_app(
             forwarded = await run_in_threadpool(forwarder.forward_chat, session.account, payload)
         except ForwardingError as exc:
             raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+        # Task #0069: the forwarder returns the canonical resolved model
+        # reference. Record only actual forwarded chat requests, never raw
+        # selectors, invalid requests, or client credentials.
+        activity.record_model(
+            session.key_record.key_id,
+            forwarded.model_ref,
+            user_agent=request.headers.get("user-agent", ""),
+            client_host=request.client.host if request.client else "",
+        )
         return Response(
             content=forwarded.body,
             status_code=forwarded.status_code,
             media_type=forwarded.content_type,
         )
 
-    @app.get("/openconfig.json", summary="openconfig.json client export (REQ-005)")
+    @app.get(
+        "/openconfig.json",
+        operation_id="openconfigExport",
+        summary="openconfig.json client export (REQ-005)",
+    )
     def openconfig_export(
         request: Request,
         authorized: Annotated[ExportRequest, Depends(require_export_request)],
@@ -412,6 +449,36 @@ def create_app(
             content=document,
             headers={"Content-Disposition": 'attachment; filename="openconfig.json"'},
         )
+
+    @app.post(
+        "/v1/apikey/rotate",
+        operation_id="rotateApiKey",
+        summary="Rotate the current client proxy key (Task #0071)",
+    )
+    def rotate_api_key(
+        session: Annotated[AuthenticatedSession, Depends(require_session)],
+        response: Response,
+    ) -> ApiKeyRotated:
+        """Rotate only the key bound to the authenticated session."""
+        try:
+            new_key = accounts.rotate_key(session.key_record.key_id)
+        except AccountError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        response.headers["Cache-Control"] = "no-store"
+        return ApiKeyRotated(api_key=new_key)
+
+    @app.delete(
+        "/v1/apikey",
+        operation_id="invalidateApiKey",
+        summary="Invalidate the current client proxy key (Task #0071)",
+        status_code=204,
+    )
+    def invalidate_api_key(
+        session: Annotated[AuthenticatedSession, Depends(require_session)],
+    ) -> Response:
+        """Revoke only the key bound to the authenticated session."""
+        accounts.revoke_key(session.key_record.key_id)
+        return Response(status_code=204)
 
     # Management API for the Web UI (REQ-006, Task #0011): operators
     # authenticate with the management token, never with client proxy keys.

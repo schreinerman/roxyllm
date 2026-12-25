@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="logo/roxyllm-logo.svg" alt="RoxyLLM - one endpoint for every LLM" width="140">
+  <img src="https://raw.githubusercontent.com/schreinerman/roxyllm/main/logo/roxyllm-logo.svg" alt="RoxyLLM - one endpoint for every LLM" width="140">
 </p>
 
 # RoxyLLM
@@ -77,8 +77,8 @@ roxyllm proxy serve --port 8000 --web-port 8080
 ```
 
 Prefer a file over git? Every pipeline build publishes the wheel
-`dist/roxyllm-0.2.0-py3-none-any.whl` (pure Python, one file for every
-architecture/OS) - `pip install roxyllm-0.2.0-py3-none-any.whl` and you are
+`dist/roxyllm-0.3.0-py3-none-any.whl` (pure Python, one file for every
+architecture/OS) - `pip install roxyllm-0.3.0-py3-none-any.whl` and you are
 done. Running a server? See [Docker Compose](#deployment-docker-compose).
 
 ## Quickstart: bridge a local provider
@@ -99,31 +99,86 @@ Then treat the bridge like any other provider:
 `roxyllm proxy model scan bridge-<token_id>` and select it in an account.
 The bridge also runs from a config file (`-c bridge.json`) and as a
 background daemon (`-d`) - see the
-[bridge getting-started guide](doc/getting-started/bridge.md).
+[bridge getting-started guide](https://github.com/schreinerman/roxyllm/blob/main/doc/getting-started/bridge.md).
 
 ## Install the proxy
 
 | Route | For | Command |
 |---|---|---|
-| pip from git | the easiest all-round install | `pip install "git+https://github.com/schreinerman/roxyllm.git"` |
-| Prebuilt wheel | offline / one-file installs, every OS+arch | `pip install roxyllm-0.2.0-py3-none-any.whl` |
+| pip in a virtual environment | CLI and library in the active environment | `python -m pip install "git+https://github.com/schreinerman/roxyllm.git"` |
+| pipx | isolated CLI installation on your PATH | `pipx install "git+https://github.com/schreinerman/roxyllm.git"` |
+| Prebuilt wheel | offline / one-file installs, every OS+arch | `pip install roxyllm-0.3.0-py3-none-any.whl` |
 | Docker Compose | test/production servers | `cp .env.example .env` then `docker compose up -d --build` |
 | Source | development | `git clone ...` then `bash install.sh` |
 
-All routes install ONE console script, `roxyllm`, with two subcommands:
+### pip and pipx
+
+Use `pip` inside a virtual environment when you also want to import the
+`roxyllm` Python package. Use `pipx` when you only want the command-line tool
+in an isolated environment; pipx accepts Git URLs, local directories, wheels
+and source distributions. The current source route is:
+
+```bash
+# pip: create and activate a virtual environment first
+python3 -m venv .venv && source .venv/bin/activate
+python -m pip install "git+https://github.com/schreinerman/roxyllm.git"
+
+# pipx: no activation or sudo required
+pipx install "git+https://github.com/schreinerman/roxyllm.git"
+```
+
+After a future release is published to the Python Package Index (PyPI), the
+same commands become simply:
+
+```bash
+python -m pip install roxyllm       # inside the active virtual environment
+pipx install roxyllm                # isolated CLI installation
+```
+
+These PyPI commands are release instructions, not a claim that RoxyLLM is
+already published there. Verify either installation with:
+
+```bash
+roxyllm proxy --version
+roxyllm proxy --help
+roxyllm bridge --help
+```
+
+The Python package routes install ONE console script, `roxyllm`, with five subcommands:
 
 ```bash
 roxyllm proxy --version          # proxy / management CLI
 roxyllm bridge --help            # bridge CLI for local providers
+roxyllm download --help          # client configuration download
+roxyllm apikey --help            # current-key rotation and invalidation
+roxyllm opencode --help          # OpenCode skill installation
 ```
 
 The module entries `python -m roxyllm` (proxy) and `python -m roxyllm.bridge`
-(bridge) keep working unchanged (Dockerfile, run.sh, CI). The environment
+(bridge) keep working unchanged (Dockerfile and CI). The environment
 variables keep their `LLMPROXY_` names for deployment compatibility:
 `LLMPROXY_DATA_DIR` (default `~/.llmproxy`), `LLMPROXY_MANAGEMENT_TOKEN`,
 `LLMPROXY_PORT`, `LLMPROXY_WEB_PORT`.
 
-To remove it again: `pip uninstall roxyllm`.
+### Optional OpenCode skills
+
+`install.sh` checks for `opencode`. When it is installed, RoxyLLM installs the
+`roxyllm` and `roxyllm-cli` skills in OpenCode's global `skills` directory.
+The first skill explains the downloaded `opencode.json` workflow; the second
+explains safe CLI usage. After a pip or wheel installation, run:
+
+```bash
+roxyllm opencode install-skills
+```
+
+The command is idempotent, does not modify `opencode.json`, and does nothing
+when OpenCode is absent. It never handles proxy keys or provider credentials.
+See [the User Guide](doc/user/UserGuide.md#opencode-skills-task-0072) for the
+configuration workflow and safety rules.
+
+To remove the package, run `pip uninstall roxyllm`. Already-installed global
+skill files are not removed by uninstall; delete the two skill directories
+manually if you also want to remove them.
 
 ## Install the bridge
 
@@ -134,14 +189,14 @@ and connect a local provider to a remote proxy (see the
 
 ## Documentation
 
-- [Documentation index](doc/README.md) (English)
-- [Getting Started: proxy server, local (Python)](doc/getting-started/proxy-server-local.md)
-- [Getting Started: proxy server, Docker](doc/getting-started/proxy-server-docker.md)
-- [Getting Started: bridge](doc/getting-started/bridge.md)
-- [User Guide](doc/user/UserGuide.md)
-- [Operations Manual (English)](doc/operations/OperationsManual.md) / [Betriebshandbuch (Deutsch)](doc/operations/Betriebshandbuch.md)
-- [Security: CVD policy](doc/security/cvd-policy.md), [CRA compliance check](doc/security/cra-compliance-check.md) + full EU CRA artefact set in [`doc/security/`](doc/security/) (Task #0039/#0040)
-- API contract: [`openapi/roxyllm.yaml`](openapi/roxyllm.yaml) (OpenAPI 3.1, contract-first)
+- [Documentation index](https://github.com/schreinerman/roxyllm/blob/main/doc/README.md) (English)
+- [Getting Started: proxy server, local (Python)](https://github.com/schreinerman/roxyllm/blob/main/doc/getting-started/proxy-server-local.md)
+- [Getting Started: proxy server, Docker](https://github.com/schreinerman/roxyllm/blob/main/doc/getting-started/proxy-server-docker.md)
+- [Getting Started: bridge](https://github.com/schreinerman/roxyllm/blob/main/doc/getting-started/bridge.md)
+- [User Guide](https://github.com/schreinerman/roxyllm/blob/main/doc/user/UserGuide.md)
+- [Operations Manual (English)](https://github.com/schreinerman/roxyllm/blob/main/doc/operations/OperationsManual.md) / [Betriebshandbuch (Deutsch)](https://github.com/schreinerman/roxyllm/blob/main/doc/operations/Betriebshandbuch.md)
+- [Security: CVD policy](https://github.com/schreinerman/roxyllm/blob/main/doc/security/cvd-policy.md), [CRA compliance check](https://github.com/schreinerman/roxyllm/blob/main/doc/security/cra-compliance-check.md) + full EU CRA artefact set in [`doc/security/`](https://github.com/schreinerman/roxyllm/tree/main/doc/security/) (Task #0039/#0040)
+- API contract: [`openapi/roxyllm.yaml`](https://github.com/schreinerman/roxyllm/blob/main/openapi/roxyllm.yaml) (OpenAPI 3.1, contract-first)
 
 ## Reference
 
@@ -163,9 +218,11 @@ location while `/` and `/ui` forward there (307). Binding port 80 needs
 root/admin rights - use `--web-port <free>` otherwise.
 
 ```bash
-bash run.sh serve --port 8000 --web-port 8080   # proxy :8000, Web UI :8080
-bash run.sh serve --port 8000 --web-port 8000   # shared-port mode (Web UI at /webui)
-LLMPROXY_PORT=8000 LLMPROXY_WEB_PORT=8080 bash run.sh serve   # ports from the environment
+roxyllm proxy serve                              # proxy :8000, Web UI :80
+roxyllm proxy serve --port 8000 --web-port 8080  # proxy :8000, Web UI :8080
+roxyllm proxy serve --port 8000 --web-port 8000  # shared-port mode (Web UI at /webui)
+roxyllm proxy serve --host 0.0.0.0 --port 8000 --web-host 0.0.0.0 --web-port 8080
+LLMPROXY_PORT=8000 LLMPROXY_WEB_PORT=8080 roxyllm proxy serve   # ports from the environment
 ```
 
 ### Managing accounts and proxy keys
@@ -196,7 +253,7 @@ roxyllm proxy bridge revoke <token_id>                  # revocation; a live bri
 All bridge parameters can also live in a config JSON file (`-w bridge.json`
 writes it, `-c bridge.json` runs from it), and `-d` daemonizes the bridge
 (background, log via `--daemon-log`) - see the
-[bridge getting-started guide](doc/getting-started/bridge.md).
+[bridge getting-started guide](https://github.com/schreinerman/roxyllm/blob/main/doc/getting-started/bridge.md).
 
 The bridged provider is a first-class provider (`bridge-<token_id>`, type
 `bridge`): scan its models with `model scan <provider_id>`, select it in
@@ -223,6 +280,16 @@ OpenAPI contract).
   https://opencode.ai/config.json`): the proxy baseURL, the client's own proxy
   key, and all models of the account with their parameters (modalities,
   attachment, context/output limits) plus a default `model` entry.
+
+  On a client machine, download it with curl or install it through the CLI
+  (the CLI backs up an existing target and accepts `-f` for a custom path):
+
+  ```bash
+  curl --fail -H "Authorization: Bearer <proxy key>" \
+    http://127.0.0.1:8000/openconfig.json -o opencode.json
+  roxyllm download opencode-config --url http://127.0.0.1:8000 \
+    --key-env ROXYLLM_PROXY_KEY
+  ```
 - `GET /.well-known/security.txt` (alias `/security.txt`) - the operator's
   RFC 9116 vulnerability disclosure contact, served from the
   `LLMPROXY_SECURITY_*` environment (docker-compose.yml / `.env`, Task
@@ -263,9 +330,11 @@ docker compose up -d --build
 bash build.sh
 ```
 
-Byte-compiles all sources under `src/`, then builds the wheel
-`dist/roxyllm-<version>-py3-none-any.whl` (pure Python - one wheel for
-all architectures).
+Byte-compiles all sources under `src/`, then uses `python -m build` to create
+both `dist/roxyllm-<version>-py3-none-any.whl` (pure Python - one wheel for
+all architectures) and `dist/roxyllm-<version>.tar.gz` (source distribution).
+Both files are ready for a future PyPI release; no upload is performed by the
+build script.
 
 ### Test
 
@@ -307,11 +376,11 @@ azure-pipelines.yml    Azure DevOps pipeline
 All three pipelines run lint, unit tests, build, dependency audit, secret
 scan (gitleaks), SAST (semgrep), SBOM generation (CycloneDX) + dependency
 scan (grype) and IaC scan (trivy) as DevSecOps pipelines, and publish the
-wheel `dist/roxyllm-<version>-py3-none-any.whl` as a build artefact.
+wheel and source distribution from `dist/` as build artefacts.
 
 ## License
 
 RoxyLLM is released under the **Apache License, Version 2.0** - see
-[LICENSE](LICENSE).
+[LICENSE](https://github.com/schreinerman/roxyllm/blob/main/LICENSE).
 
 Copyright 2026 schreinerman - Manuel Schreiner - info@io-expert.com

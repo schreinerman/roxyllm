@@ -73,8 +73,21 @@ stages:
             env:
               PIP_CACHE_DIR: $(PIP_CACHE_DIR)
 
+          - script: python -m pip install -e .
+            displayName: 'Install RoxyLLM package'
+
           - script: python -m pytest --junitxml=$(Common.TestResultsDirectory)/test-results.xml
             displayName: 'Run tests'
+
+          - script: >-
+              python scripts/requirement_traceability.py
+              --junit $(Common.TestResultsDirectory)/test-results.xml
+              --output $(Common.TestResultsDirectory)/requirement-traceability.md
+              --pipeline azure-pipelines
+              --run-id "$(Build.BuildId)-$(System.JobId)"
+              --commit "$(Build.SourceVersion)"
+            displayName: 'Generate requirement traceability report'
+            condition: succeededOrFailed()
 
           - task: PublishTestResults@2
             condition: succeededOrFailed()
@@ -82,6 +95,13 @@ stages:
             inputs:
               testResultsFormat: JUnit
               testResultsFiles: '$(Common.TestResultsDirectory)/test-results.xml'
+
+          - task: PublishPipelineArtifact@1
+            condition: succeededOrFailed()
+            displayName: 'Publish requirement traceability report'
+            inputs:
+              targetPath: $(Common.TestResultsDirectory)/requirement-traceability.md
+              artifact: requirement-traceability
 
       - job: Build
         displayName: 'Build'
@@ -92,13 +112,15 @@ stages:
             inputs:
               versionSpec: $(PYTHON_VERSION)
 
-          - script: bash build.sh
-            displayName: 'Build (byte-compile + wheel)'
+          - script: python -m pip install -r requirements-dev.txt
+            displayName: 'Install build dependencies'
 
-          # Task #0027: pure-Python wheel roxyllm-<ver>-py3-none-any.whl -
-          # one artefact for every architecture / OS with Python >= 3.11.
+          - script: bash build.sh
+            displayName: 'Build (byte-compile + distributions)'
+
+          # Task #0027/#0056: pure-Python wheel plus source distribution in dist/.
           - task: PublishPipelineArtifact@1
-            displayName: 'Publish Python wheel'
+            displayName: 'Publish Python distributions'
             inputs:
               targetPath: dist
               artifact: python-wheel

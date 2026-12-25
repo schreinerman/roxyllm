@@ -1,81 +1,83 @@
-# Cybersecurity Check Report — 2026-12-16
+# Cybersecurity Check Report - 2026-12-25
 
-> Task #0039. Produced by the `/mainu-check-cyber-sec` flow against
-> OWASP Top 10 and the MAInu BeST security standards
-> (`MAInu/BeST/security.md`), governance rules P-003, STD-001, STD-004,
-> STD-005, STD-006 (resolved via `governance_resolve.py --goal
-> "cybersecurity"`).
+> Task #0064 refresh of the `/mainu-check-cyber-sec` baseline against OWASP Top 10 and the MAInu BeST security standards.
+> Governance context: P-003, STD-001, STD-004, STD-005, STD-006.
+> Evidence folder: `/workspace/project/agent-memory/tasks/logs/0064/`.
 >
-> Evidence folder: `project/agent-memory/tasks/logs/0039/`
-> (`pytest.xml`, `pytest-after-fix.xml`, `pip-audit.txt`, `ruff.txt`,
-> `ruff-after-fix.txt`, `semgrep.txt`).
+> This is a local technical assessment, not a penetration test, hosted-pipeline result, or legal compliance certification.
+> The source tree and the standalone clone's local `v0.3.0` tag were assessed separately because Task #0057 has not defined the exact intended release scope.
 
-## Checks executed (commands + results)
+## Checks executed
 
 | Check | Command | Result |
 |-------|---------|--------|
-| Automated tests (HARD-005) | `.venv/bin/python -m pytest tests` | 333 passed before fix → **345 passed after fix** (+12 security-header tests) |
-| Lint | `ruff check src tests scripts` | All checks passed |
-| Dependency CVEs (pip) | `pip-audit -r requirements.txt -r requirements-dev.txt --no-deps` | No known vulnerabilities found |
-| SBOM | `trivy fs --format cyclonedx --output doc/security/sbom.json project/` | Generated (CycloneDX, 4 language-specific files) |
-| SBOM scan | `python3 MAInu/scripts/cra-run-trivy.py --sbom doc/security/sbom.json` | **Critical=0, High=0, Medium=0, Low=0** (`trivy-report.md`) |
-| SAST (local) | `semgrep scan --config p/python --config p/security-audit src/` | 200 rules, 41 targets, **0 findings** |
-| Secret scan (source) | grep sweep for hardcoded credentials in `src/` + `scripts/` | No findings; `.env.example` carries empty values only |
-| CI security gates | GitLab pipeline #1423 (gitleaks, semgrep, trivy sbom/scv, iac-scan, pytest) | All 10 jobs green (PROJECT.md, Task #0022/#0028) |
-| Local pre-push mirror | `scripts/security-check-local.py` | Requires Docker — not runnable in this container; CI remains the authoritative gate (STD-006 §6) |
+| Automated tests | `/workspace/project/.venv/bin/python -m pytest tests -o addopts='' --tb=short` | Source: **406 passed, 1 existing warning**. Local tag: **401 passed, 1 existing warning**. Raw JUnit XML is archived in the evidence folder. |
+| Lint | `/workspace/project/.venv/bin/ruff check src tests scripts` | **All checks passed** on both trees. |
+| Dependency CVEs | `/workspace/project/.venv/bin/pip-audit -r requirements.txt -r requirements-dev.txt` | **No known vulnerabilities found** on both trees. pip-audit 2.10.1; no `--no-deps`; no hash-verification claim. |
+| SAST | `/opt/mainu/.venv/bin/semgrep scan --config p/python --config p/security-audit --metrics=off src` | Semgrep **1.189.0**, **207 rules on 44 files, 0 findings** on both trees; scans were limited to tracked files. |
+| Trivy filesystem/config | `trivy fs` and `trivy config` with Trivy **0.77.0** | Filesystem reports: **27 successes, 0 failures** for Dockerfile configuration; no vulnerability or secret findings in the JSON. Config reports: **20 successes, 0 failures**. |
+| Reference SBOM | Trivy-generated from `requirements.txt` explicitly | `/workspace/project/doc/security/sbom.json`: CycloneDX **1.7**, **6 components**. Trivy SBOM scans of source and tag reference SBOMs reported **0 vulnerabilities**. |
+| Dependency inventories | pip-audit CycloneDX output | Source: **51 components**, CycloneDX **1.4**; tag: **49 components**, CycloneDX **1.4**. Trivy reports for these pip-audit SBOMs have no `Results` section and are **not** clean-scan proof. |
+| Route probes | FastAPI app-factory route/status probes | Task #0064 baseline: both trees returned **200** for `/openapi.json`, `/docs`, `/docs/oauth2-redirect`, `/redoc`. Task #0066 follow-up: both current app factories return **404** for all four (8 regression cases passed). Unconfigured `/api/v1/providers` returned **401**. |
+| Hosted pipelines | GitHub Actions, GitLab CI, Azure Pipelines | **Not run for the exact release commit**. No push or publication was performed. |
+| DAST / pentest / compose build | OWASP ZAP, penetration test, Docker Compose | **Not run**. Docker is forbidden in this environment. |
 
 ## Security-by-Default
 
+`Verified` means supported by the local evidence above. `Open` means an observation needs owner triage; it is not an exploit-verified finding.
+
 | Principle | Status | Finding |
 |-----------|--------|---------|
-| No default credentials | Pass | Management token required; without it every `/api/v1/*` request answers 401 (ADR-0002, tested). Keys are 256-bit `secrets`-generated, hash-only storage. No demo/factory keys anywhere. |
-| Minimum attack surface | Pass | Two ports at most (proxy + web interface); `/health` is the only unauthenticated data endpoint; the Web UI shell is a static, data-free HARD-002 exception documented in the contract. No debug/dev endpoints. |
-| Deny by default | Pass | Account with empty selection reaches nothing (`Account.allows`, HARD-004); unknown model → 403 without existence oracle; no management token → all 401. |
-| Least privilege | Pass | Docker runtime user non-root; data dir 0700, `secrets.json` 0600; bridge token re-checked per request; management token never authenticates on `/v1/*` and vice versa. |
-| Secure configuration defaults | **Fixed (Task #0039)** | Security response headers were missing on all HTTP responses (BeST `security.md` §8). Added `SecurityHeadersMiddleware` (CSP, nosniff, X-Frame-Options DENY, Referrer-Policy, Permissions-Policy, HSTS) to BOTH app factories + 12 regression tests. |
-| No opt-in security | Pass | Authentication, credential isolation, redaction and hashing are structural (response models have no secret field), not configuration options. |
+| No default credentials | Verified with an open observation | Management authentication is required and unconfigured management requests returned 401. Generated keys use `secrets`; operator-supplied keys have no entropy check (S-007). Provider credentials are plaintext in `secrets.json` with 0600/0700 permissions (S-004). |
+| Minimum attack surface | **C-21 closed; other observations open** | FastAPI documentation routes are disabled in both app factories (Task #0066; 8 regression cases passed). No sensitive-data exposure was established by the route probes. |
+| Deny by default | Verified | Account scoping and management authentication have regression coverage; empty account selection reaches nothing. |
+| Least privilege | Verified with an open observation | Non-root container configuration and 0600/0700 POSIX file modes are present. The at-rest provider-credential storage observation remains S-004. |
+| Secure configuration defaults | **Open** | Security headers are present, but optional insecure bridge transport (S-005) and a tag-pinned rather than digest-pinned base image (S-006) need owner decisions. |
+| No opt-in security | **Open** | Authentication and credential separation are structural, but insecure transport is optional and operator-supplied credential entropy is not checked. |
 
 ## OWASP Top 10
 
+`Pass` is limited to the stated local check. `Open` identifies an unscored static-review candidate or an unverified release-level control.
+
 | # | Category | Status | Finding |
 |---|----------|--------|---------|
-| A01 | Broken Access Control | Pass | Server-side enforcement everywhere: proxy key → account scoping (HARD-002/004), operator token strictly separated from client keys (ADR-0002), 401 matrix tested. |
-| A02 | Cryptographic Failures | Pass (note) | Keys/credentials: SHA-256 hash-only storage + constant-time compare (appropriate for high-entropy tokens, not passwords — ADR-0001). TLS termination is the operator's deployment concern (risk R-005, documented in both operations manuals). |
-| A03 | Injection | Pass | JSON object validation + pydantic on every boundary; no SQL, no shell execution; Web UI HTML-escapes all dynamic values (`esc()`); redirects are fixed literals (no open redirect). |
-| A04 | Insecure Design | Pass (closed gap) | Threat model was missing → **created** (`threat-model.md`, STRIDE over all 5 trust boundaries); ADR-0001..0004 document the security-relevant decisions. |
-| A05 | Security Misconfiguration | **Fixed** | Security headers added (see Security-by-Default above). Dockerfile hardened (non-root, pinned base, healthcheck). `.gitignore` covers secrets/caches. |
-| A06 | Vulnerable Components | Pass | All dependencies pinned; pip-audit + trivy SBOM scan 0 findings; CI gates pip-audit/semgrep/trivy on every MR (STD-005). |
-| A07 | Auth & Session Failures | Pass (note) | High-entropy tokens, constant-time comparison, no lockout oracle, one-time plaintext delivery. No MFA/lockout/rate limit — MISSION non-goal, accepted risks R-001/R-002. Web UI token in sessionStorage (R-004, mitigated by CSP + escaping). |
-| A08 | Software Integrity Failures | Partial (documented) | Pipelines pin dependencies/images and publish the wheel + SBOM; artefact signing (cosign) not implemented → risk R-003 (low, deferred with rationale). |
-| A09 | Logging Failures | Pass | Credentials never logged: response bodies credential-redacted (echoing-stub regression test), adapter errors exclude bodies, response models have no secret field; activity tracker stores counts only. No persistent audit log (R-006, accepted). |
-| A10 | SSRF | Pass (note) | Outbound URLs are operator-configured only, never client-controlled; bridge is outbound-only; relay allowlisted to two endpoints. Malicious-operator scenario accepted (R-007, trusted principal). |
+| A01 | Broken Access Control | Pass | Server-side account scoping and separate management/proxy credential classes are covered by tests; unconfigured management access returned 401. |
+| A02 | Cryptographic Failures | Open | TLS termination remains an operator deployment concern. Plaintext provider credentials at rest (S-004) and optional insecure local-provider transport (S-005) require triage. |
+| A03 | Injection | Pass with open observations | No Semgrep findings were reported. Host-derived export URLs (S-002) and URL validation/error handling (S-003) remain static-review candidates, not exploit-verified findings. |
+| A04 | Insecure Design | Open | The threat model and risk register exist, but the seven static-review observations require owner triage and possible reassessment. |
+| A05 | Security Misconfiguration | **C-21 closed; other observations open** | FastAPI documentation routes are disabled in both app factories (Task #0066); insecure transport and base-image pinning observations remain open. |
+| A06 | Vulnerable Components | Pass with scope limits | pip-audit and the Trivy-generated reference SBOM scans found no known vulnerabilities in the checked scope. The pip-audit SBOM Trivy reports have no `Results`; hosted scans are unverified. |
+| A07 | Auth & Session Failures | Open | High-entropy generation and constant-time comparison are present, but operator-supplied credential entropy (S-007), lockout/rate limiting, and sessionStorage risk remain documented owner decisions. |
+| A08 | Software Integrity Failures | **Fail / open** | Artifact signing is not implemented. Hosted pipeline evidence for the exact release commit is missing, and the base image is tag-pinned (S-006). |
+| A09 | Logging Failures | **Fail / open** | No persistent security audit log is implemented. Explicit `Cache-Control: no-store` is absent on openconfig responses (S-001). |
+| A10 | SSRF | Open | Outbound URLs are operator-configured, but prefix-only validation and full URLs in errors (S-003), plus Host-derived export URLs (S-002), need triage. |
 
-## Missing Artifacts
+## Static review observations
 
-All four were missing; all four created in this task (Task #0039):
+Seven sanitized observations are recorded in `/workspace/project/agent-memory/tasks/logs/0064/static-review.md` with source references. They are **unscored and not exploit-verified**. They are not included in the existing CVSS-scored R-001 through R-010 entries and require owner triage. Task #0064 implemented no fixes; Task #0066 separately closed C-21, while the other observations remain unchanged.
 
-- [x] `doc/security/threat-model.md` — STRIDE over the current architecture
-- [x] `doc/security/risk-register.md` — 10 CVSS-scored entries
-- [x] `doc/security/sbom.json` — CycloneDX via trivy (regenerate on dependency changes)
-- [x] `doc/security/cvd-policy.md` — ISO 29147-aligned disclosure policy
-- [x] `doc/security/trivy-report.md` + `trivy-report.json` — scan reports (cra-run-trivy.py)
+## Artifacts
 
-## Actions Required
+- [x] `threat-model.md` - refreshed with current attack-surface observations.
+- [x] `risk-register.md` - existing scored entries retained; unscored observations recorded separately.
+- [x] `sbom.json` - refreshed Trivy-generated reference SBOM, CycloneDX 1.7, 6 components.
+- [x] `sbom-pip-audit.json` - refreshed pip-audit-generated dependency inventory, CycloneDX 1.4, 51 source components.
+- [x] `cvd-policy.md` - product policy retained; public deployment/publication is not verified.
+- [x] `trivy-report.md` + `trivy-report.json` - refreshed reference-SBOM scan report and raw Trivy output.
 
-| Priority | Finding | Recommended Fix | Status |
-|----------|---------|-----------------|--------|
-| ~~Medium~~ | Security headers missing on all HTTP responses (A05) | `SecurityHeadersMiddleware` in both app factories + tests | **DONE (Task #0039)** |
-| ~~Medium~~ | Threat model / risk register / SBOM / CVD policy missing (A04, CRA Art. 13) | Created in `doc/security/` | **DONE (Task #0039)** |
-| Low | No release artefact signing (A08, STD-005 §6) | Add cosign/signing to the pipelines — needs registry decision | Deferred → risk R-003 |
-| Low | No persistent audit log (A09) | Add only with multi-operator support | Accepted → risk R-006 |
-| Low | No rate limiting / body-size cap | Reverse proxy in front (documented); revisit if exposed beyond LAN | Accepted → risks R-001/R-002 |
+## Actions required
+
+| Priority | Finding | Recommended action | Status |
+|----------|---------|--------------------|--------|
+| High | Exact release scope is unresolved | Resolve Task #0057, then rerun the complete verification on the exact intended commit. | Open |
+| High | Documentation routes were live | Task #0066 disabled all four routes in both app factories and added regression coverage. | Done |
+| High | Hosted pipeline evidence is missing | After authorized synchronization, run GitHub, GitLab, and Azure pipelines for the exact release commit and archive results. | Open |
+| Medium | Seven static-review observations | Owner triage, authorized reproduction where needed, and documented fix/accept decisions. | Open |
+| Medium | No DAST or penetration test | Run an authorized baseline DAST/pentest before a public release claim. | Not run |
+| Medium | No compose/container build | Run the compose build in a Docker-enabled environment. | Not run |
+| Medium | DoC is unsigned | Fill the manufacturer address and sign only after the compliance review is complete. | Open |
+| Low | Artifact signing and persistent audit logging | Retain as documented risks or plan separately; no new implementation was made here. | Open |
 
 ## Summary
 
-`Cybersecurity check complete. Critical: 0, High: 0, Medium: 0 open (2 fixed in this task), Low: 0 open (3 accepted, documented in the risk register).`
-
-No known vulnerabilities are open: pip-audit, trivy (SBOM + filesystem),
-semgrep and the CI gates are all green, and the two process findings
-(missing headers, missing security artifacts) were fixed/created in this
-task. Remaining items are accepted risks with documented rationale in
-`risk-register.md`.
+Local tests, Ruff, pip-audit, Semgrep, and the Trivy-generated reference SBOM scans completed with the results above. These results do not establish exact-release compliance, hosted-pipeline health, DAST/pentest coverage, or exploit absence. Seven static-review observations remain unscored and require owner triage.

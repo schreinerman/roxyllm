@@ -18,8 +18,8 @@
 - exportiert gebrauchsfertige `openconfig.json`-Client-Konfigurationen im
   opencode-Config-Format (authentifizierter Download).
 
-Die Verwaltungs-Oberfläche ist API/CLI-basiert — kein GUI (Out of Scope der
-Anforderungen). Zielgruppe: der Projektbetreiber (betreibt den Proxy) und
+Die Verwaltungs-Oberfläche ist Web-UI/API/CLI-basiert. Zielgruppe: der
+Projektbetreiber (betreibt den Proxy) und
 Proxy-Clients (Menschen und KI-Agenten, z. B. opencode). RoxyLLM selbst
 macht **keine** Inferenz und hostet keine Modelle.
 
@@ -81,8 +81,8 @@ weiter (307):
 |---|---|
 | Betriebssystem | macOS, Linux oder Windows (WSL / Ubuntu 24.04) — alle Skripte sind cross-platform |
 | Python | 3.11 oder neuer (entwickelt und getestet auf 3.13) |
-| Paketverwaltung | pip within venv; Installation nur über `install.sh` (Hard Rule #5) |
-| Laufzeitumgebung | Virtuelles Python-Umwelt `.venv` (wird von `install.sh` angelegt) |
+| Paketverwaltung | Entwicklung: `install.sh` (Hard Rule #5); Endnutzer: pip in einer venv oder pipx (unten) |
+| Laufzeitumgebung | Virtuelles Python-Umwelt `.venv` (pip); pipx verwaltet eine isolierte Umgebung automatisch |
 | Netzwerk | Zugriff auf die registrierten LLM-Provider (HTTP/HTTPS) |
 | Port | Proxy-Standard `8000` (`--port`, Env `LLMPROXY_PORT`), Web-Schnittstelle-Standard `80` (`--web-port`, Env `LLMPROXY_WEB_PORT`, Task #0016/#0035); Standard-Bind nur `127.0.0.1` (Loopback). Port 80 ohne Root-Rechte nicht bindbar — dann `--web-port <frei>` wählen. Gleiche Ports = Shared-Port-Modus (ein Server, Web-UI unter `/webui`, `/` und `/ui` leiten dorthin weiter) |
 | Hardware | Minimal — RoxyLLM betreibt keine Inferenz; keine GPU erforderlich |
@@ -93,7 +93,10 @@ httpx==0.29.0, fastapi==0.168.0, uvicorn==0.56.0.
 
 ## 4 Installation und Deployment
 
-Installation (einzig erlaubter Weg, idempotent, wiederholt ausführbar):
+### Entwicklung
+
+Installation (einzig erlaubter Weg für die Entwicklung, idempotent,
+wiederholt ausführbar):
 
 ```bash
 cd project
@@ -107,12 +110,38 @@ Pre-Push-Hook (governance STD-006, Skript `scripts/security-check-local.py`).
 Zusätzlich optionale (gepinnte) Pipeline-Validierungswerkzeuge: actionlint
 und gitlab-ci-local — Fehler dabei sind nur Warnungen.
 
-Build (Syntax-/Import-Check, keine Artefakte):
+### Endnutzer-Installation als CLI
+
+Für eine normale CLI-Installation mit pip in einer virtuellen Umgebung:
+
+```bash
+python3 -m venv .venv && source .venv/bin/activate
+python -m pip install "git+https://github.com/schreinerman/roxyllm.git"
+```
+
+Alternativ installiert pipx die CLI isoliert und ohne Aktivierung der
+virtuellen Umgebung auf dem PATH:
+
+```bash
+pipx install "git+https://github.com/schreinerman/roxyllm.git"
+```
+
+Nach einer zukünftigen Veröffentlichung auf PyPI lauten beide Befehle einfach
+`python -m pip install roxyllm` beziehungsweise `pipx install roxyllm`. Dies
+sind Anweisungen für ein künftiges Release, noch keine Aussage über eine bereits
+existierende PyPI-Veröffentlichung. Danach mit `roxyllm proxy --version` und
+`roxyllm proxy --help` prüfen.
+
+Build (Syntax-/Import-Check und Distributionen):
 
 ```bash
 cd project
 bash build.sh
 ```
+
+Das Skript erstellt `dist/roxyllm-<version>-py3-none-any.whl` und
+`dist/roxyllm-<version>.tar.gz`. Beide Artefakte sind für eine zukünftige
+PyPI-Veröffentlichung geeignet; der Build lädt nichts hoch.
 
 Deployment: Ein Docker-Compose-Stack ist enthalten (`Dockerfile` +
 `docker-compose.yml`, Task #0014): Container als Non-Root-User `llmproxy`,
@@ -143,29 +172,34 @@ automatisiertes Deployment ist enthalten (TBD).
 | `LLMPROXY_SECURITY_CONTACT` (+ `_EXPIRES`, `_ENCRYPTION`, `_POLICY`, `_ACKNOWLEDGMENTS`, `_CANONICAL`, `_LANGUAGES`) | Felder der RFC-9116-`security.txt` unter `/.well-known/security.txt` (Alias `/security.txt`); docker-compose.yml gibt sie aus `.env` weiter (Task #0040). `_CONTACT` ist erforderlich (`mailto:`/`https:`/`callto:`-URI); nicht gesetzt/ungueltig = der Endpunkt antwortet mit 404 | nicht gesetzt (404) |
 
 Provider-, Konto- und Schlüssel-Konfiguration erfolgt **nicht** über Dateien
-des Betriebs, sondern über die CLI (Registrierung schreibt in das
-Datenverzeichnis). Provider-Zugangsdaten werden nur per `--credential-stdin`
-oder `--credential-env VAR` übergeben — nie als Kommandozeilenargument
-(HARD-003). Proxy-Schlüssel werden nur als SHA-256-Hashes gespeichert.
-Dieses Handbuch enthält bewusst keine Secret-Werte.
+des Betriebs, sondern über die CLI, die authentifizierte Management-API oder
+die Web-UI. Provider-Zugangsdaten werden in der CLI nur per
+`--credential-stdin` oder `--credential-env VAR` übergeben — nie als
+Kommandozeilenargument (HARD-003). Web-UI und Management-API akzeptieren
+write-only-Zugangsdaten und geben sie nie zurück. Task #0068 ergänzt
+`PUT/DELETE /api/v1/providers/{provider_id}/credential`, um nur die
+Zugangsdaten zu setzen, zu ersetzen oder zu entfernen, während Provider und
+Modelle erhalten bleiben. Proxy-Schlüssel werden nur als SHA-256-Hashes
+gespeichert. Dieses Handbuch enthält bewusst keine Secret-Werte.
 
 ## 6 Start, Stopp und Neustart
 
 Start (lokaler Betrieb):
 
 ```bash
-cd project
-bash run.sh serve            # Proxy auf 127.0.0.1:8000, Web-UI auf 127.0.0.1:80
+roxyllm proxy serve            # Proxy auf 127.0.0.1:8000, Web-UI auf 127.0.0.1:80
 # Port 80 ohne Root-Rechte nicht bindbar - dann abweichenden Web-Port waehlen:
-bash run.sh serve --port 8000 --web-port 8080
+roxyllm proxy serve --port 8000 --web-port 8080
 # Shared-Port-Modus (ein Server, Web-UI zusaetzlich unter /webui):
-bash run.sh serve --port 8000 --web-port 8000
+roxyllm proxy serve --port 8000 --web-port 8000
 # oder mit abweichendem Bind:
-bash run.sh serve --host 0.0.0.0 --port 8000 --web-host 0.0.0.0 --web-port 8080
+roxyllm proxy serve --host 0.0.0.0 --port 8000 --web-host 0.0.0.0 --web-port 8080
+# Ports aus der Umgebung (CLI-Flags haben Vorrang):
+LLMPROXY_PORT=8000 LLMPROXY_WEB_PORT=8080 roxyllm proxy serve
 ```
 
-Nach der Installation steht zudem der Entry-Point `roxyllm` (via
-`pip install -e .`) direkt im aktiven venv zur Verfügung.
+Nach der Installation steht der Entry-Point `roxyllm` direkt im aktiven venv
+(bzw. auf dem PATH einer pipx-Installation) zur Verfügung.
 
 Stopp: Prozess beenden (Strg-C im Vordergrund bzw. `SIGTERM`); uvicorn
 fährt sauber herunter. Es gibt keinen Daemon-Manager und keine
@@ -190,8 +224,7 @@ Ablauf:
 # 1. Bridge-Token erzeugen (auf der Proxy-Maschine). Zwei Wege:
 #    a) CLI - VOR dem Proxy-Start, damit der laufende Server den
 #       Eintrag sieht:
-cd project
-bash run.sh bridge add --label laptop
+roxyllm proxy bridge add --label laptop
 #       -> Plaintext-Token wird GENAU EINMAL ausgegeben; gespeichert wird
 #          nur der SHA-256-Hash (wie bei Proxy-Keys).
 #    b) Web-UI (Abschnitt "Bridges", Login mit Management-Token) - auch
@@ -200,7 +233,7 @@ bash run.sh bridge add --label laptop
 #       die Liste zeigt Online/Offline-Status und einen Widerrufen-Knopf.
 
 # 2. Bridge auf der Maschine des lokalen Providers starten:
-.venv/bin/roxyllm bridge -u https://proxy.example.com \
+roxyllm bridge -u https://proxy.example.com \
   -t <bridge-token> -p http://127.0.0.1:8000/
 #    Empfohlen statt -t: --token-env VAR (argv ist auf den meisten
 #    Systemen fuer andere Benutzer lesbar). Das Token wird nie geloggt.
@@ -213,7 +246,7 @@ bash run.sh bridge add --label laptop
 
 # 3. Modelle durch den Bridge scannen und wie jeden anderen Provider
 #    verwenden (Konto-Auswahl, Proxy-Key, openconfig.json):
-bash run.sh model scan bridge-<token_id>
+roxyllm proxy model scan bridge-<token_id>
 ```
 
 Der eingebundene Provider ist ein vollwertiger Provider
@@ -229,7 +262,7 @@ Provider selbst einen API-Key, kann er der Bridge mit
 lokalen Provider — er wandert nie durch den Bridge-Tunnel, wird am Proxy
 nie gespeichert und nie geloggt.
 
-Widerruf: `bash run.sh bridge revoke <token_id>` (CLI) oder
+Widerruf: `roxyllm proxy bridge revoke <token_id>` (CLI) oder
 `DELETE /api/v1/bridges/<token_id>` (Management-API — trennt eine live
 verbundene Bridge sofort). Eine widerrufene Bridge antwortet mit HTTP 503
 ("bridge offline"); der Provider-Datensatz bleibt erhalten.
@@ -299,9 +332,9 @@ gesicherten Stand. Plaintext-Proxy-Schlüssel sind **nicht** gespeichert
   Vom Betreiber gelieferte Keys nur per `--key-stdin`/`--key-env`, nie per
   argv.
 - **Credential-Isolation (HARD-001):** Provider-Credentials werden nur
-  serverseitig aus der Registrierung aufgelöst; der Client-Schlüssel wird
-  nie weitergereicht. Provider-Antwortkörper werden vor der Client-Ausgabe
-  redigiert.
+  serverseitig aus dem SecretsStore (Registrierung oder Credential-Update)
+  aufgelöst; der Client-Schlüssel wird nie weitergereicht.
+  Provider-Antwortkörper werden vor der Client-Ausgabe redigiert.
 - **Account-Scoping (HARD-004):** Ein Schlüssel erreicht nur Provider und
   Modelle, die im jeweiligen Konto ausgewählt sind; eine leere Auswahl
   erreicht nichts (secure by default).
@@ -357,8 +390,8 @@ gesicherten Stand. Plaintext-Proxy-Schlüssel sind **nicht** gespeichert
 | Forwarding-Zeitüberschreitung | Provider antwortet langsam | Timeout liegt fix bei 120 s (`FORWARD_TIMEOUT` in `src/roxyllm/proxy/forwarding.py`); Provider-Erreichbarkeit prüfen |
 | Manuelle Modell-Parameter nach Re-Scan verworfen | Früherer Fehler in `persist_scan` (behoben, Task #0003) | Projekt aktualisieren; Regressionstests decken den Fall ab |
 | Secret-Warning beim Push | Pre-Push-Hook (STD-006) fand Befund | Meldung von `scripts/security-check-local.py` lesen und Befund beheben |
-| Chat-Anfrage liefert HTTP 503 "bridge offline" | Die Bridge des Providers ist nicht verbunden (aus, widerrufen oder neu verbunden) | `roxyllm bridge list` (Status) bzw. `GET /api/v1/bridges` pruefen; `roxyllm bridge` auf der Provider-Maschine neu starten; bei widerrufenem Token neuen Token erzeugen (Abschnitt 7) |
-| `roxyllm bridge`: "the proxy rejected the bridge token" | Token widerrufen oder falsch | Token pruefen (`roxyllm bridge list`), ggf. neues Token erzeugen; die CLI wiederholt dies nicht absichtlich |
+| Chat-Anfrage liefert HTTP 503 "bridge offline" | Die Bridge des Providers ist nicht verbunden (aus, widerrufen oder neu verbunden) | `roxyllm proxy bridge list` (Status) bzw. `GET /api/v1/bridges` pruefen; `roxyllm bridge` auf der Provider-Maschine neu starten; bei widerrufenem Token neuen Token erzeugen (Abschnitt 7) |
+| `roxyllm bridge`: "the proxy rejected the bridge token" | Token widerrufen oder falsch | Token pruefen (`roxyllm proxy bridge list`), ggf. neues Token erzeugen; die CLI wiederholt dies nicht absichtlich |
 | Bridge verbindet sich, aber der Proxy sieht den Token-Eintrag nicht | Token per CLI nach dem Proxy-Start erzeugt (der Server cached das Verzeichnis beim Start) | Proxy neu starten oder Token ueber die Management-API (`POST /api/v1/bridges`) erzeugen |
 
 ## 13 Kontakte und Verantwortlichkeiten

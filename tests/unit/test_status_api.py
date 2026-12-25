@@ -226,6 +226,92 @@ def test_status_counts_clients_per_token_endpoint(environment) -> None:
     assert entry["clients_active"] == 2
 
 
+# --- Models currently used by clients (Task #0069) ---------------------------------
+
+
+def test_status_highlights_models_used_by_clients(environment) -> None:
+    """A forwarded chat request marks its RESOLVED model as actively used."""
+    client = environment.client
+    seeded = _seed_configuration(client)
+    api_key = seeded["key"]["api_key"]
+    headers = {"Authorization": f"Bearer {api_key}"}
+
+    def model_entry() -> dict:
+        snapshot = client.get("/api/v1/status", headers=_operator()).json()
+        return next(m for m in snapshot["models"] if m["ref"] == seeded["ref"])
+
+    assert model_entry()["clients_active"] == 0
+    assert model_entry()["last_seen"] is None
+
+    # A bare model name resolves to the full reference before it is counted.
+    assert client.post(
+        "/v1/chat/completions",
+        headers={**headers, "User-Agent": "model-client-a"},
+        json={"model": "stub-model", "messages": []},
+    ).status_code == 200
+    entry = model_entry()
+    assert entry["clients_active"] == 1
+    assert entry["last_seen"] is not None
+
+    # The same machine stays one client; a different machine adds one.
+    assert client.post(
+        "/v1/chat/completions",
+        headers={**headers, "User-Agent": "model-client-a"},
+        json={"model": seeded["ref"], "messages": []},
+    ).status_code == 200
+    assert client.post(
+        "/v1/chat/completions",
+        headers={**headers, "User-Agent": "model-client-b"},
+        json={"model": seeded["ref"], "messages": []},
+    ).status_code == 200
+    assert model_entry()["clients_active"] == 2
+
+    # Model usage never exposes the client identity or proxy key.
+    body = client.get("/api/v1/status", headers=_operator()).text
+    assert "model-client-a" not in body
+    assert "model-client-b" not in body
+    assert api_key not in body
+
+
+def test_status_does_not_count_failed_model_resolution(environment) -> None:
+    """An unknown model is rejected without creating a usage highlight."""
+    client = environment.client
+    seeded = _seed_configuration(client)
+    response = client.post(
+        "/v1/chat/completions",
+        headers={"Authorization": f"Bearer {seeded['key']['api_key']}"},
+        json={"model": "unknown-model", "messages": []},
+    )
+    assert response.status_code == 403
+    snapshot = client.get("/api/v1/status", headers=_operator()).json()
+    model = next(m for m in snapshot["models"] if m["ref"] == seeded["ref"])
+    assert model["clients_active"] == 0
+    assert model["last_seen"] is None
+
+
+def test_activity_tracker_model_usage_prunes_clients() -> None:
+    """Model activity uses the same recency window as token activity."""
+    tracker = ClientActivityTracker(window_seconds=100.0)
+    now = time.time()
+    tracker.record_model(
+        "k1", "provider/model", user_agent="ua-a", client_host="10.0.0.1", now=now
+    )
+    tracker.record_model(
+        "k1", "provider/model", user_agent="ua-a", client_host="10.0.0.1", now=now + 1
+    )
+    tracker.record_model(
+        "k1", "provider/model", user_agent="ua-b", client_host="10.0.0.2", now=now + 2
+    )
+    stats = tracker.model_stats("k1", now=now + 3)
+    assert stats["provider/model"]["clients_active"] == 2
+    assert stats["provider/model"]["last_seen"] is not None
+
+    stale = tracker.model_stats("k1", now=now + 1000.0)
+    assert stale["provider/model"]["clients_active"] == 0
+    assert stale["provider/model"]["last_seen"] is not None
+    assert tracker.model_stats("k-missing", now=now + 3) == {}
+
+
 # --- Auto-update when the config changes (another process / CLI) -------------------
 
 
@@ -419,3 +505,12 @@ def test_webui_page_carries_the_status_page(environment) -> None:
     assert "Reachable models" in body
     assert "Machines" in body
     assert "machines" in body
+
+
+def test_webui_status_has_active_model_highlight(environment) -> None:
+    """Task #0069: active models have a text table and a graph highlight."""
+    body = environment.client.get("/ui").text
+    assert 'id="active-model-table"' in body
+    assert "renderActiveModels" in body
+    assert "node.model.active" in body
+    assert "Currently used by clients" in body

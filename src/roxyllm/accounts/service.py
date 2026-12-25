@@ -284,6 +284,20 @@ class AccountService:
         """Revoke a proxy key by its record id."""
         return self.config.remove_proxy_key(key_id)
 
+    def rotate_key(self, key_id: str) -> str:
+        """Rotate one key and return its new plaintext value exactly once.
+
+        The caller supplies the key id from an authenticated session, so a
+        client can rotate only the key it presented. The record metadata and
+        all other keys remain unchanged; only the new hash is persisted.
+        """
+        new_key = generate_proxy_key()
+        try:
+            self.config.replace_proxy_key(key_id, new_key)
+        except StorageError as exc:
+            raise AccountError(str(exc)) from exc
+        return new_key
+
     # --- Internals ---------------------------------------------------------------
 
     def _require_account(self, account_id: str) -> Account:

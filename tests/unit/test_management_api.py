@@ -40,6 +40,8 @@ MANAGEMENT_CALLS = (
     ("get", "/api/v1/providers", None),
     ("post", "/api/v1/providers", {"type": "vllm", "name": "X", "base_url": "http://x.example"}),
     ("delete", "/api/v1/providers/ghost", None),
+    ("put", "/api/v1/providers/ghost/credential", {"credential": "new-secret"}),
+    ("delete", "/api/v1/providers/ghost/credential", None),
     ("get", "/api/v1/providers/ghost/models", None),
     ("post", "/api/v1/providers/ghost/models/scan", None),
     ("patch", "/api/v1/providers/ghost/models/ghost", {"context_limit": 100}),
@@ -243,6 +245,66 @@ def test_provider_register_list_unregister(environment) -> None:
 def test_provider_without_credential_reports_credential_set_false(environment) -> None:
     provider = _register_provider(environment.client, _operator())
     assert provider["credential_set"] is False
+
+
+def test_provider_credential_can_be_set_replaced_and_removed(
+    environment, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Task #0068: credential lifecycle without removing provider or models."""
+    client = environment.client
+    headers = _operator()
+    provider = _register_provider(client, headers)
+    path = f"/api/v1/providers/{provider['id']}/credential"
+    first = "first-provider-credential-0068"
+    second = "replacement-provider-credential-0068"
+
+    with caplog.at_level(logging.DEBUG):
+        created = client.put(path, headers=headers, json={"credential": first})
+        assert created.status_code == 200, created.text
+        assert created.json()["credential_set"] is True
+        assert "credential" not in created.json()
+        assert first not in created.text
+        assert environment.secrets.get_credential(provider["id"]) == first
+
+        replaced = client.put(path, headers=headers, json={"credential": second})
+        assert replaced.status_code == 200, replaced.text
+        assert second not in replaced.text
+        assert environment.secrets.get_credential(provider["id"]) == second
+        scan = client.post(
+            f"/api/v1/providers/{provider['id']}/models/scan", headers=headers
+        )
+        assert scan.status_code == 200, scan.text
+        assert any(
+            entry["authorization"] == f"Bearer {second}"
+            for entry in environment.captured
+        )
+
+        blank = client.put(path, headers=headers, json={"credential": "  \t "})
+        assert blank.status_code == 422
+        assert environment.secrets.get_credential(provider["id"]) == second
+
+        removed = client.delete(path, headers=headers)
+        assert removed.status_code == 204
+        assert environment.secrets.get_credential(provider["id"]) is None
+        assert client.delete(path, headers=headers).status_code == 204
+
+    listed = client.get("/api/v1/providers", headers=headers).json()
+    assert listed[0]["id"] == provider["id"]
+    assert listed[0]["credential_set"] is False
+    models = client.get(
+        f"/api/v1/providers/{provider['id']}/models", headers=headers
+    ).json()
+    assert len(models) == 2
+    assert first not in caplog.text
+    assert second not in caplog.text
+
+
+def test_provider_credential_unknown_provider(environment) -> None:
+    client = environment.client
+    headers = _operator()
+    path = "/api/v1/providers/ghost/credential"
+    assert client.put(path, headers=headers, json={"credential": "secret"}).status_code == 404
+    assert client.delete(path, headers=headers).status_code == 404
 
 
 def test_provider_registration_validation(environment) -> None:

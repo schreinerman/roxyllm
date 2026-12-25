@@ -1,12 +1,17 @@
 # Threat Model — RoxyLLM
 
 > Task #0039 (2026-12-16), created per governance P-003 (secure by design)
-> and BeST `security.md` §10 (STRIDE). Re-run this model whenever the
-> architecture changes (P-003 step 5).
+> and BeST `security.md` §10 (STRIDE). Task #0064 refresh (2026-12-25)
+> records the current local attack-surface observations. Re-run this model
+> whenever the architecture changes (P-003 step 5).
 >
 > Architecture sources: `project/agent-memory/ARCHITECTURE.md`,
-> `project/openapi/roxyllm.yaml`, ADR-0001..0004
+> `project/openapi/roxyllm.yaml`, ADR-0001..0006
 > (`project/governance/adr/`).
+>
+> The seven S-001..S-007 observations are unscored static-review
+> candidates, not exploit-verified findings. See
+> `/workspace/project/agent-memory/tasks/logs/0064/static-review.md`.
 
 ## 1. System description
 
@@ -14,17 +19,29 @@ RoxyLLM is a self-hosted proxy in front of heterogeneous LLM providers.
 One process serves (optionally on two ports, Task #0035):
 
 - **Proxy surface** (clients): `GET /health`, `GET /v1/models`,
-  `POST /v1/chat/completions`, `GET /openconfig.json`, `WS /bridge`.
+  `POST /v1/chat/completions`, `GET /openconfig.json`,
+  `POST /v1/apikey/rotate`, `DELETE /v1/apikey` (Task #0071), `WS /bridge`.
 - **Web interface** (operator): the self-contained Web UI (`/webui` or
   `/`), the management API `/api/v1/*` (14 operations), a second
   `GET /openconfig.json` copy pointing at the proxy port.
+- **Operator disclosure surface**: `security.txt` is served only from
+  valid operator-supplied configuration. Task #0066 disables FastAPI's
+  automatic documentation surface in both app factories:
+  `/openapi.json`, `/docs`, `/docs/oauth2-redirect`, and `/redoc` return
+  HTTP 404. The earlier Task #0064 probes returned HTTP 200; that was
+  the C-21 attack-surface finding. No sensitive-data exposure was
+  established by the probes.
 
-Credential classes (all high-entropy, generated with `secrets`):
+Generated credentials use high-entropy values from `secrets`. Operator-
+supplied keys and tokens have no entropy check (S-007). Provider
+credentials are plaintext in `secrets.json` with 0600/0700 POSIX
+permissions (S-004); this is an at-rest observation, not evidence that
+the file was accessed.
 
 | Class | Storage | Wire |
 |---|---|---|
-| Client proxy keys | SHA-256 hash only (ConfigStore, 0600) | `Authorization: Bearer` |
-| Provider credentials | SecretsStore, file mode 0600, write-only | only to the registered provider |
+| Client proxy keys | SHA-256 hash only (ConfigStore, 0600) | `Authorization: Bearer`; one-time new-key response on explicit rotation (Task #0071) |
+| Provider credentials | SecretsStore, plaintext at rest, file mode 0600, write-only at registration and credential update (S-004; Task #0068) | only to the registered provider |
 | Management token | env `LLMPROXY_MANAGEMENT_TOKEN` | `Authorization: Bearer` on `/api/v1/*` |
 | Bridge tokens | SHA-256 hash only | WS hello, one-time plaintext delivery |
 
@@ -32,60 +49,63 @@ Credential classes (all high-entropy, generated with `secrets`):
 
 | # | Boundary | Authentication | Notes |
 |---|----------|----------------|-------|
-| TB1 | client → proxy surface | proxy key (bearer) | `/health` is the only unauthenticated data-free endpoint; the Web UI shell is a static, data-free HARD-002 exception |
-| TB2 | operator → management API | management token | constant-time compare; no token configured → every request 401 (ADR-0002) |
-| TB3 | proxy → provider | registered provider credential | client key is NEVER forwarded (HARD-001) |
-| TB4 | bridge CLI → proxy | bridge token over WS | bridge dials OUT (no inbound port); revoked token effective on the next relayed request (ADR-0003) |
-| TB5 | bridge → local provider | optional local provider API key | stays on the bridge machine, never crosses the tunnel (Task #0033) |
+| TB1 | client → proxy surface | proxy key (bearer) | `/health`, the static data-free Web UI shell, and valid operator-configured `security.txt` are unauthenticated exceptions. FastAPI documentation routes are disabled (Task #0066). |
+| TB2 | operator → management API | management token | constant-time compare; no token configured → every request 401 (ADR-0002). Task #0064 probe: unconfigured `/api/v1/providers` returned 401. |
+| TB3 | proxy → provider | registered provider credential | client key is NEVER forwarded (HARD-001). |
+| TB4 | bridge CLI → proxy | bridge token over WS | bridge dials OUT (no inbound port); revoked token effective on the next relayed request (ADR-0003). |
+| TB5 | bridge → local provider | optional local provider API key | stays on the bridge machine, never crosses the tunnel (Task #0033). Optional insecure transport is S-005. |
 
 ## 3. STRIDE analysis
 
 ### Spoofing
 
 | Threat | Mitigation | Status |
-|--------|-----------|--------|
-| Client guesses/brute-forces a proxy key | 256-bit keys (`secrets`), SHA-256 hash-only storage, constant-time comparison; no existence oracle (unknown key and unreachable model both 403/401 without distinguishing detail) | Mitigated (no rate limit/lockout — accepted risk R-001) |
-| Attacker calls the management API | Dedicated operator token, separate credential class; client proxy keys never authenticate on `/api/v1/*` and the token never on `/v1/*` (ADR-0002) | Mitigated |
-| Rogue bridge connects | 256-bit bridge token, hash-only storage, hello timeout, token re-checked per relayed request | Mitigated |
+|--------|------------|--------|
+| Client guesses/brute-forces a proxy key | Generated 256-bit keys (`secrets`), SHA-256 hash-only storage, constant-time comparison; no existence oracle (unknown key and unreachable model both 403/401 without distinguishing detail) | Mitigated for generated keys; no rate limit/lockout — accepted risk R-001. Operator-supplied credential entropy is S-007. |
+| Attacker calls the management API | Dedicated operator token, separate credential class; client proxy keys never authenticate on `/api/v1/*` and the token never on `/v1/*` (ADR-0002) | Mitigated; unconfigured access returned 401 in Task #0064. |
+| Rogue bridge connects | 256-bit bridge token, hash-only storage, hello timeout, token re-checked per relayed request | Mitigated for generated tokens; operator-supplied token entropy is S-007. |
 
 ### Tampering
 
 | Threat | Mitigation | Status |
-|--------|-----------|--------|
-| Malformed/injected request bodies | JSON object validation at the boundary; pydantic models on every management operation; unknown bridge-config keys rejected | Mitigated (345 automated tests) |
+|--------|------------|--------|
+| Malformed/injected request bodies | JSON object validation at the boundary; pydantic models on every management operation; unknown bridge-config keys rejected | Mitigated by regression tests; local suites: 406 source / 401 local-tag tests passed. S-002/S-003 remain URL-boundary observations. |
 | DOM XSS in the Web UI | All dynamic values pass through the `esc()` HTML escaper; CSP `script-src 'unsafe-inline'` (no external scripts); page has zero external assets | Mitigated (CSP allows inline JS by design — residual risk R-004) |
-| Config/secret file tampering on disk | Data dir 0700, `secrets.json` 0600, non-root Docker user | Mitigated |
+| Config/secret file tampering on disk | Data dir 0700, `secrets.json` 0600, non-root Docker user configuration | Partial — permissions are present, but plaintext at-rest provider credentials are S-004; no container runtime verification in Task #0064. |
 | Open redirect via `/` / `/ui` / `/webui` | Redirect targets are fixed literals, relative Location — no user input reaches Location | Mitigated (tested) |
 
 ### Repudiation
 
 | Threat | Mitigation | Status |
-|--------|-----------|--------|
+|--------|------------|--------|
 | Untraceable client activity | Client activity tracker records key ID + privacy-safe fingerprint (User-Agent + source address, 300 s window); counts only, no payloads | Partial — no persistent audit log (accepted, R-006) |
 
 ### Information disclosure
 
 | Threat | Mitigation | Status |
-|--------|-----------|--------|
+|--------|------------|--------|
 | Provider credential leak to clients | Credential resolved server-side only; response bodies credential-redacted before delivery (test proves a provider echoing its credential cannot leak it); adapter errors never contain bodies | Mitigated (HARD-001/HARD-003) |
-| Key material in logs/responses | Keys stored as hashes; plaintext delivered exactly once at creation; response models have no secret field by construction; logs carry no key material | Mitigated (HARD-003, tested) |
+| Key material in logs/responses | Generated keys are stored as hashes; plaintext delivered exactly once at creation and in the explicit rotation response; rotation sends `Cache-Control: no-store`; logs carry no key material | Mitigated for the intended one-time delivery (HARD-003, tested); operator-supplied credential entropy remains S-007. |
 | Cross-account model access | Account scoping (`Account.allows`) on every model endpoint and export; empty selection reaches nothing (secure by default, HARD-004) | Mitigated |
-| Traffic sniffing | TLS is the operator's deployment concern (reverse proxy / TLS-terminating ingress documented in the operations manuals); the proxy itself speaks HTTP | Accepted (R-005) |
+| Openconfig response caching | Responses contain the client's own proxy key; explicit `Cache-Control: no-store` is absent on these responses | Open observation S-001; no exploit claim. |
+| Exported URL manipulation | Exported proxy base URLs use the request scheme and Host-derived hostname | Open observation S-002; trusted-proxy/Host policy needs owner review. |
+| Provider URL/error disclosure | Provider URL validation is prefix-only and provider HTTP errors include the full URL | Open observation S-003; not proof of safe outbound URL handling. |
+| Traffic sniffing | TLS is the operator's deployment concern (reverse proxy / TLS-terminating ingress documented in the operations manuals); the proxy itself speaks HTTP | Accepted (R-005); optional insecure bridge transport is S-005. |
 
 ### Denial of service
 
 | Threat | Mitigation | Status |
-|--------|-----------|--------|
+|--------|------------|--------|
 | Request flooding / large bodies | Upstream calls time out after 120 s; blocking work runs in a threadpool | Partial — no rate limiting or body-size cap (out of scope per MISSION, R-002) |
 | Bridge tunnel abuse | Per-message allowlist (GET /v1/models, POST /v1/chat/completions only); offline bridge → 503 | Mitigated |
 
 ### Elevation of privilege
 
 | Threat | Mitigation | Status |
-|--------|-----------|--------|
+|--------|------------|--------|
 | Client key gains management access | Credential classes are strictly separated (TB1 vs TB2) | Mitigated (tested 401 matrix) |
 | Account reaches unselected providers/models | Selection enforced server-side per request; no cached decisions | Mitigated (HARD-004) |
-| Container escape / host access | Docker runtime user is non-root, data on a named volume | Mitigated |
+| Container escape / host access | Non-root Docker user and named-volume configuration are present | Configuration only in Task #0064; no compose build/runtime test. Base-image digest pinning is S-006. |
 
 ## 4. SSRF assessment (A10)
 
@@ -97,20 +117,40 @@ registered providers. The bridge is outbound-only (the proxy never dials
 out to a bridge). Residual: a malicious OPERATOR can point a provider at
 any URL — the operator is a trusted principal by design (R-007).
 
+S-003 records that provider URL validation checks only the `http://` or
+`https://` prefix and that provider HTTP errors include the full URL.
+S-002 records Host-derived exported URLs. Both require owner triage;
+this assessment does not claim that prefix validation proves safe
+outbound URL handling.
+
 ## 5. Attack surface summary
 
 | Surface | Unauthenticated? | Risk posture |
 |---------|------------------|--------------|
 | `GET /health` | yes | data-free liveness string only |
 | Web UI shell (`/webui`, `/`) | yes | static HTML, no data, no secrets; CSP + nosniff + DENY framing (Task #0039) |
-| `/v1/*`, `/openconfig.json` | no (proxy key) | account-scoped, redacted |
-| `/api/v1/*` | no (management token) | operator-only, write-only credentials |
-| `WS /bridge` | no (bridge token) | outbound dial-in, allowlisted relay |
-| CLI / config files | local | 0600/0700 modes, non-root container user |
+| `security.txt` / `/.well-known/security.txt` | yes when valid operator configuration exists | operator-supplied disclosure data only; 404 when unconfigured/invalid |
+| `/openapi.json`, `/docs`, `/docs/oauth2-redirect`, `/redoc` | n/a (not registered) | disabled in both app factories by Task #0066; regression tests require HTTP 404. The earlier Task #0064 HTTP 200 probe is historical |
+| `/v1/*`, `/openconfig.json` | no (proxy key) | account-scoped, redacted; openconfig cache/Host observations S-001/S-002 |
+| `/api/v1/*` | no (management token) | operator-only, write-only credentials; unconfigured probe returned 401 |
+| `WS /bridge` | no (bridge token) | outbound dial-in, allowlisted relay; optional insecure local-provider transport S-005 |
+| CLI / config files | local | 0600/0700 modes, non-root container configuration; plaintext at-rest provider credentials S-004 |
 
 ## 6. Verification linkage
 
-Every mitigation above has an automated test in `project/tests/`
-(HARD-005) and the pipeline security gates (gitleaks, semgrep, trivy,
-pip-audit — STD-005/STD-006). Current scan state: see
-`cybersec-check-report.md` and `trivy-report.md` in this folder.
+Existing mitigations have automated tests in `project/tests/` (HARD-005)
+and pipeline security gates are configured (gitleaks, semgrep, trivy,
+pip-audit — STD-005/STD-006). Task #0064 local evidence: 406 source tests
+and 401 local-tag tests passed; Ruff clean; pip-audit 2.10.1 found no
+known vulnerabilities; Semgrep 1.189.0 ran 207 rules on 44 files with 0
+findings; Trivy 0.77.0 reference-SBOM scans reported 0 vulnerabilities.
+
+These results do not establish exact intended-release compliance or
+exploit absence. Hosted GitHub/GitLab/Azure results, DAST/pentest, and
+container/compose builds were not run. S-001 through S-007 remain
+unscored and require owner triage. Current details: `cybersec-check-report.md`
+and `trivy-report.md` in this folder.
+
+Task #0066 adds `tests/unit/test_documentation_routes.py`: eight
+factory/path cases verify that all four FastAPI documentation routes
+return HTTP 404 in both app factories.

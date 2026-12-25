@@ -84,6 +84,38 @@ def test_register_without_credential_is_allowed(registry: ProviderRegistry) -> N
     assert registry.get_credential(provider.id) is None
 
 
+def test_credential_can_be_set_replaced_and_removed(
+    registry: ProviderRegistry, config: ConfigStore
+) -> None:
+    provider = registry.register(type="ollama", name="Local", base_url="http://localhost:11434")
+    config.upsert_model(ModelInfo(provider_id=provider.id, model_id="kept-model"))
+
+    assert registry.set_credential(provider.id, CREDENTIAL) == provider
+    assert registry.get_credential(provider.id) == CREDENTIAL
+    replacement = "replacement-credential-secret-456"
+    assert registry.set_credential(provider.id, replacement) == provider
+    assert registry.get_credential(provider.id) == replacement
+
+    assert registry.remove_credential(provider.id) is True
+    assert registry.get_credential(provider.id) is None
+    assert registry.remove_credential(provider.id) is True
+    assert registry.get(provider.id) == provider
+    assert config.list_models(provider.id)[0].model_id == "kept-model"
+
+
+def test_credential_updates_reject_unknown_provider_and_blank_value(
+    registry: ProviderRegistry,
+) -> None:
+    with pytest.raises(ProviderError):
+        registry.set_credential("ghost", CREDENTIAL)
+    assert registry.remove_credential("ghost") is False
+
+    provider = registry.register(type="ollama", name="Local", base_url="http://localhost:11434")
+    with pytest.raises(ValueError):
+        registry.set_credential(provider.id, "  \t ")
+    assert registry.get_credential(provider.id) is None
+
+
 def test_register_unknown_type_is_rejected(registry: ProviderRegistry) -> None:
     with pytest.raises(UnknownProviderTypeError):
         registry.register(type="no-such-provider", name="X", base_url="http://x.example")

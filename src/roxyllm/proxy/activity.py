@@ -16,7 +16,10 @@ Privacy and security design (HARD-003, REQ-100, STD-001):
 - No key material is ever stored here: the tracker is keyed by the key
   ID (a record id), never by the key hash or the plaintext key.
 - In-memory only, pruned to a recency window (default 300 s): a client
-  counts as "active" while it is seen within the window.
+  counts as "active" while it is seen within the window. Task #0069 also
+  records the RESOLVED model of forwarded chat requests so the status page
+  can highlight models currently used by clients; only aggregate model
+  counts and timestamps leave the process.
 
 Thread safety: requests are served from multiple threads (the forwarding
 runs in a thread pool), so every operation takes a lock.
@@ -39,6 +42,15 @@ MACHINE_ID_LENGTH = 8
 
 
 @dataclass
+class _ModelActivity:
+    """In-memory activity of one resolved model on a token endpoint."""
+
+    # fingerprint -> last seen (epoch seconds); pruned to the window.
+    clients: dict[str, float] = field(default_factory=dict)
+    last_seen: float = 0.0
+
+
+@dataclass
 class _KeyActivity:
     """In-memory activity of one proxy key token endpoint."""
 
@@ -46,6 +58,8 @@ class _KeyActivity:
     last_seen: float = 0.0
     # fingerprint -> last seen (epoch seconds); pruned to the window.
     clients: dict[str, float] = field(default_factory=dict)
+    # canonical model reference -> model activity (Task #0069).
+    models: dict[str, _ModelActivity] = field(default_factory=dict)
 
 
 class ClientActivityTracker:
@@ -83,12 +97,44 @@ class ClientActivityTracker:
             activity.clients[fingerprint] = moment
             self._prune_locked(moment)
 
+    def record_model(
+        self,
+        key_id: str,
+        model_ref: str,
+        user_agent: str = "",
+        client_host: str = "",
+        now: float | None = None,
+    ) -> None:
+        """Record one forwarded chat request for a resolved model (Task #0069).
+
+        ``model_ref`` is the canonical ``<provider_id>/<model_id>`` reference,
+        never the client's raw selector. No key material or raw client
+        identity is stored here.
+        """
+        model_ref = model_ref.strip()
+        if not model_ref:
+            raise ValueError("model_ref must not be empty")
+        moment = time.time() if now is None else now
+        fingerprint = self._fingerprint(user_agent, client_host)
+        with self._lock:
+            activity = self._data.setdefault(key_id, _KeyActivity())
+            model = activity.models.setdefault(model_ref, _ModelActivity())
+            model.clients[fingerprint] = moment
+            model.last_seen = moment
+            self._prune_locked(moment)
+
     def _prune_locked(self, now: float) -> None:
         cutoff = now - self.window_seconds
         for activity in self._data.values():
             activity.clients = {
                 fp: seen for fp, seen in activity.clients.items() if seen >= cutoff
             }
+            for model in activity.models.values():
+                model.clients = {
+                    fp: seen
+                    for fp, seen in model.clients.items()
+                    if seen >= cutoff
+                }
 
     def stats(self, key_id: str, now: float | None = None) -> dict:
         """Activity stats of one token endpoint (empty counters when unused).
@@ -138,6 +184,32 @@ class ClientActivityTracker:
             ]
         entries.sort(key=lambda entry: entry["last_seen"], reverse=True)
         return entries
+
+    def model_stats(self, key_id: str, now: float | None = None) -> dict:
+        """Resolved-model activity for one token endpoint (Task #0069).
+
+        Returns ``model_ref -> {"clients_active": int, "last_seen": datetime|None}``
+        for every model seen on this token. Models outside the recency window
+        keep their last-seen timestamp but have zero active clients. Only
+        aggregate counts and timestamps leave the tracker.
+        """
+        moment = time.time() if now is None else now
+        with self._lock:
+            self._prune_locked(moment)
+            activity = self._data.get(key_id)
+            if activity is None:
+                return {}
+            return {
+                ref: {
+                    "clients_active": len(model.clients),
+                    "last_seen": (
+                        datetime.fromtimestamp(model.last_seen, tz=timezone.utc)
+                        if model.last_seen > 0
+                        else None
+                    ),
+                }
+                for ref, model in activity.models.items()
+            }
 
     def active_total(self, now: float | None = None) -> int:
         """Distinct active clients over all token endpoints (sum of counts).

@@ -114,9 +114,14 @@ def create_web_app(
     accounts = services.accounts
     activity = services.activity
 
+    # Task #0066: disable FastAPI's automatic documentation surface.
     app = FastAPI(
         title="RoxyLLM web interface",
         version=__version__,
+        openapi_url=None,
+        docs_url=None,
+        redoc_url=None,
+        swagger_ui_oauth2_redirect_url=None,
         description=(
             "Operator Web interface of RoxyLLM (Task #0016): the "
             "self-contained Web UI (GET /, /ui, /webui), the management "
@@ -135,11 +140,19 @@ def create_web_app(
     # the proxy surface (served by BOTH surfaces, like /health).
     app.include_router(build_security_txt_router())
 
-    @app.get("/health", summary="Liveness probe (no authentication)")
+    @app.get(
+        "/health",
+        operation_id="health",
+        summary="Liveness probe (no authentication)",
+    )
     def health() -> dict[str, str]:
         return {"status": "ok"}
 
-    @app.get("/openconfig.json", summary="openconfig.json client export (REQ-005)")
+    @app.get(
+        "/openconfig.json",
+        operation_id="openconfigExport",
+        summary="openconfig.json client export (REQ-005)",
+    )
     def openconfig_export(
         request: Request,
         credentials: Annotated[

@@ -18,7 +18,10 @@ info:
     bridge tokens. It authenticates the OPERATOR with a dedicated
     management token (Bearer, ADR-0002) - client proxy keys never grant
     management access. Provider credentials are write-only and plaintext
-    proxy keys are delivered exactly once at creation (HARD-003/REQ-100).
+    proxy keys are delivered exactly once at creation or rotation
+    (HARD-003/REQ-100). Clients can rotate or invalidate only their own
+    current key with POST /v1/apikey/rotate and DELETE /v1/apikey; these
+    self-service operations never grant management access.
     The provider BRIDGE (Task #0015) brings local LLM providers behind
     NAT/firewalls into the proxy: the /api/v1/bridges endpoints manage
     bridge tokens (hash-only storage, one-time delivery like proxy keys).
@@ -424,6 +427,51 @@ paths:
                 $ref: "#/components/schemas/OpenConfig"
         "401":
           $ref: "#/components/responses/Unauthorized"
+  /v1/apikey/rotate:
+    post:
+      operationId: rotateApiKey
+      summary: Rotate the current client proxy key (Task #0071)
+      description: >
+        Authenticates with the CURRENT proxy key and replaces only that
+        key's stored hash with a newly generated high-entropy key. The
+        account binding, key id, label and other keys of the account stay
+        unchanged. The old key stops working immediately. The new plaintext
+        key is returned exactly once in ``api_key``; only its SHA-256 hash is
+        persisted. This self-service operation never grants management
+        access.
+      security:
+        - HTTPBearer: []
+      responses:
+        "200":
+          description: The rotated key record and the one-time plaintext key.
+          headers:
+            Cache-Control:
+              description: Prevent caching of the one-time plaintext key.
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiKeyRotated"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /v1/apikey:
+    delete:
+      operationId: invalidateApiKey
+      summary: Invalidate the current client proxy key (Task #0071)
+      description: >
+        Authenticates with the CURRENT proxy key and revokes only that key.
+        The key stops working immediately; other keys of the same account
+        and the operator management API are unchanged. This self-service
+        operation never grants management access.
+      security:
+        - HTTPBearer: []
+      responses:
+        "204":
+          description: The current key was invalidated.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
   /api/v1/providers:
     get:
       operationId: listProviders
@@ -497,6 +545,60 @@ paths:
       responses:
         "204":
           description: The provider was removed.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/providers/{provider_id}/credential:
+    put:
+      operationId: setProviderCredential
+      summary: Set or replace a provider credential (Task #0068)
+      description: >
+        Stores a non-blank, write-only credential for an existing provider.
+        The provider record and its models remain unchanged. The credential
+        is never returned, logged, or listed (HARD-003); the response carries
+        only the ``credential_set`` boolean.
+      security:
+        - HTTPBearer: []
+      parameters:
+        - $ref: "#/components/parameters/ProviderId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProviderCredentialUpdate"
+      responses:
+        "200":
+          description: The provider with its updated credential state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Provider"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          description: The credential is missing, empty, or blank.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      operationId: deleteProviderCredential
+      summary: Remove a provider credential (Task #0068)
+      description: >
+        Deletes only the stored credential from the SecretsStore. The provider
+        and its models remain registered. Deleting an already absent credential
+        is idempotent; an unknown provider answers 404.
+      security:
+        - HTTPBearer: []
+      parameters:
+        - $ref: "#/components/parameters/ProviderId"
+      responses:
+        "204":
+          description: The credential was removed or was already absent.
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -1176,6 +1278,19 @@ components:
             Provider credential. Write-only: stored in the SecretsStore,
             never returned, logged, or listed again (HARD-003). Omitted for
             local providers without authentication.
+    ProviderCredentialUpdate:
+      type: object
+      description: Write-only provider credential replacement (Task #0068).
+      required: [credential]
+      properties:
+        credential:
+          type: string
+          format: password
+          minLength: 1
+          writeOnly: true
+          description: >
+            Non-blank provider credential. Stored only in the SecretsStore and
+            never returned, logged, or listed again (HARD-003).
     Model:
       type: object
       description: A model of a provider with its parameters (REQ-002).
@@ -1354,6 +1469,17 @@ components:
             selection makes unreachable is dropped - fail secure); an
             explicit reference sets it (must be reachable under the new
             selection, else 400); an explicit null clears it.
+    ApiKeyRotated:
+      type: object
+      description: >
+        One-time rotation response for the client's own current proxy key
+        (Task #0071). The plaintext is delivered only here; the server stores
+        only its SHA-256 hash and never logs or lists it.
+      required: [api_key]
+      properties:
+        api_key:
+          type: string
+          description: The newly generated plaintext proxy key.
     ProxyKeyRecord:
       type: object
       description: >
@@ -1519,7 +1645,7 @@ components:
           type: integer
     StatusModel:
       type: object
-      required: [provider_id, model_id, ref, display_name]
+      required: [provider_id, model_id, ref, display_name, clients_active, last_seen]
       properties:
         provider_id:
           type: string
@@ -1530,6 +1656,18 @@ components:
           description: Global reference <provider_id>/<model_id>.
         display_name:
           type: string
+        clients_active:
+          type: integer
+          description: >
+            Distinct active client connections that used this model within
+            the activity window (Task #0069). The same client using two
+            token endpoints counts once per token, like ``clients.active_total``.
+        last_seen:
+          type: [string, "null"]
+          format: date-time
+          description: >
+            Last forwarded chat completion request for this model, or null
+            when the model has never been used (Task #0069).
     StatusAccount:
       type: object
       required: [id, name, provider_ids, model_refs]

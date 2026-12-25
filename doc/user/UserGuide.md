@@ -3,6 +3,7 @@
 | Version | Date | Author |
 |---|---|---|
 | 0.1 (RoxyLLM 0.2.0) | 2026-12-16 | RoxyLLM project (MAInu agent, Task #0029) |
+| 0.3 (RoxyLLM 0.3.0) | 2026-12-25 | RoxyLLM project (MAInu agent, Task #0071) |
 
 This guide explains how to USE RoxyLLM: the concepts, the Web UI, the CLI,
 and how clients (humans and AI agents such as opencode) connect to it.
@@ -48,20 +49,32 @@ sees another party's credentials.
 
 ## 3 Install
 
-Three ways - pick one:
+Pick one route:
 
 1. **From source (development):** `bash install.sh` in `project/` (creates
    `.venv`, installs pinned dependencies, installs the package editable).
    See [Getting Started: proxy server, local (Python)](../getting-started/proxy-server-local.md).
-2. **Prebuilt wheel:** `pip install roxyllm-<version>-py3-none-any.whl`
+2. **pip in a virtual environment:** activate `.venv`, then run
+   `python -m pip install "git+https://github.com/schreinerman/roxyllm.git"`.
+   After a future PyPI release, use `python -m pip install roxyllm`.
+3. **pipx (isolated CLI):** run
+   `pipx install "git+https://github.com/schreinerman/roxyllm.git"`.
+   After a future PyPI release, use `pipx install roxyllm`. pipx puts `roxyllm`
+   on your PATH without activating a virtual environment.
+4. **Prebuilt wheel:** `python -m pip install roxyllm-<version>-py3-none-any.whl`
    (pure Python - one file for every architecture/OS with Python >= 3.11).
-3. **Docker:** the compose stack (`docker compose up -d --build`).
+5. **Docker:** the compose stack (`docker compose up -d --build`).
    See [Getting Started: proxy server, Docker](../getting-started/proxy-server-docker.md).
 
-All three install ONE console script, `roxyllm`, with two subcommands:
-`roxyllm proxy ...` (proxy/management) and `roxyllm bridge ...` (bridge
-client). The module entries `python -m roxyllm` and `python -m roxyllm.bridge`
-work identically.
+The Python package routes install ONE console script, `roxyllm`, with five
+subcommands: `roxyllm proxy ...` (proxy/management), `roxyllm bridge ...`
+(bridge client), `roxyllm download ...` (client configuration),
+`roxyllm apikey ...` (current-key rotation and invalidation), and
+`roxyllm opencode ...` (OpenCode skill installation). The module entries are
+`python -m roxyllm ...` for the proxy/management surface and
+`python -m roxyllm.bridge ...` for the bridge client. Use `roxyllm proxy ...`,
+not `python -m roxyllm proxy ...`. The PyPI commands above are future release
+instructions; they are not needed for the current Git or wheel routes.
 
 ## 4 The Web UI
 
@@ -77,7 +90,10 @@ step):
 
 With the Web UI you can:
 
+- open or close each provider, account, proxy key, and bridge group; all groups start closed (Task #0067),
 - register/unregister providers (type, base URL, credentials - write-only),
+- set, replace, or remove a provider credential without unregistering the
+  provider or deleting its models (Task #0068),
 - scan a provider's models and set model parameters manually,
 - manage accounts, their provider/model selections, and proxy keys,
 - manage bridge tokens in the **Bridges** section - create (token shown
@@ -153,9 +169,6 @@ roxyllm proxy serve --port 8000 --web-port 8080
 #    (CLI flags override the environment).
 ```
 
-`run.sh` wraps the same CLI: `bash run.sh serve ...`,
-`bash run.sh provider add ...`, etc.
-
 ## 6 Using the Proxy as a Client
 
 ### 6.1 Endpoints
@@ -166,6 +179,8 @@ roxyllm proxy serve --port 8000 --web-port 8080
 | `GET /v1/models` | proxy key | The account's reachable models |
 | `POST /v1/chat/completions` | proxy key | OpenAI-compatible chat completion, forwarded to the provider |
 | `GET /openconfig.json` | proxy key | Ready-to-use opencode config for this key |
+| `POST /v1/apikey/rotate` | current proxy key | Rotate only the current key; returns the new key once |
+| `DELETE /v1/apikey` | current proxy key | Invalidate only the current key |
 
 ### 6.2 Calling a model
 
@@ -195,12 +210,54 @@ Notes: requests are buffered (no streaming yet), the forward timeout is
 
 ### 6.3 opencode integration (openconfig.json)
 
-Download the export with the client's own key and point opencode at it:
+On the client machine, download the export with the client's own key and point
+opencode at it:
 
 ```bash
-curl -H "Authorization: Bearer <proxy-key>" \
+curl --fail --show-error -H "Authorization: Bearer <proxy-key>" \
      http://127.0.0.1:8000/openconfig.json -o opencode.json
 ```
+
+The RoxyLLM CLI can perform the same download and install it as OpenCode's
+global configuration. The key is read from an environment variable (preferred)
+or stdin, never from argv:
+
+```bash
+export ROXYLLM_PROXY_KEY='<proxy-key>'
+roxyllm download opencode-config \
+  --url http://127.0.0.1:8000 \
+  --key-env ROXYLLM_PROXY_KEY
+```
+
+The default target is `$XDG_CONFIG_HOME/opencode/opencode.json`, or
+`~/.config/opencode/opencode.json` when `XDG_CONFIG_HOME` is unset. Use
+`-f/--file` for a specific file. An existing target is copied to
+`opencode.json-roxyllm-backup-<date>` before the new export replaces it; the
+command does not merge unrelated settings. The downloaded file is written
+with owner-only permissions on POSIX. Use `--key-stdin` instead of
+`--key-env` if preferred.
+
+### OpenCode skills (Task #0072)
+
+When RoxyLLM is installed with `install.sh`, the installer checks for
+`opencode`. If it is present, it installs two skills in OpenCode's global
+`skills` directory:
+
+- `roxyllm`: download and use an account-scoped `opencode.json` configuration.
+- `roxyllm-cli`: manage providers, models, accounts, keys, bridges, and client
+  configuration with the `roxyllm` CLI.
+
+After a pip or wheel installation, run the same installer explicitly:
+
+```bash
+roxyllm opencode install-skills
+```
+
+The command checks for OpenCode and does nothing when it is absent. It writes
+only the packaged skill files below `$XDG_CONFIG_HOME/opencode/skills` (or
+`~/.config/opencode/skills`), leaves `opencode.json` unchanged, and refuses to
+overwrite a different existing skill. No proxy key, provider credential, or
+bridge token is needed or handled by this command.
 
 The export contains the proxy's `baseURL` (with `/v1`), the client's own
 key, and all reachable models with their parameters. Provider and model map
@@ -211,6 +268,57 @@ block (V2 wins per provider when both are present); V2 `modelID` is the full
 internal reference, so routing is exact even when the same model id sits on
 several reachable providers. An account with no reachable models gets empty
 provider blocks and no `model` key.
+
+### 6.4 Rotate or invalidate the current API key
+
+A client can rotate or invalidate the key it is currently using. The old key
+stops working immediately; other keys of the same account and the operator
+management API are unchanged. The new plaintext key is returned exactly once,
+and only its SHA-256 hash is stored.
+
+The CLI reads the current key from `ROXYLLM_PROXY_KEY` (or another variable
+selected with `--key-env`), or from stdin with `--key-stdin`; do not put the
+key in argv:
+
+```bash
+export ROXYLLM_PROXY_KEY='<current-proxy-key>'
+
+# Rotate and print the new key once:
+roxyllm apikey rotate --url http://127.0.0.1:8000 \
+  --key-env ROXYLLM_PROXY_KEY
+
+# Rotate and replace only matching apiKey values in opencode.json:
+roxyllm apikey rotate --url http://127.0.0.1:8000 \
+  --key-env ROXYLLM_PROXY_KEY --update-opencode \
+  -f /path/to/opencode.json
+
+# Invalidate the current key:
+roxyllm apikey invalidate --url http://127.0.0.1:8000 \
+  --key-env ROXYLLM_PROXY_KEY
+```
+
+With `--update-opencode`, `-f/--file` selects the file; without it the default
+OpenCode global configuration is used. The file must already contain the old
+key in an `apiKey` field. Unrelated settings and other credentials are kept,
+and an existing file is backed up before the atomic update. If the local update
+fails after rotation, the new key has already been printed so it is not lost.
+
+The equivalent curl requests are:
+
+```bash
+# Rotate the current key; the response contains {"api_key": "<new-key>"}.
+curl --fail --show-error -X POST \
+  -H "Authorization: Bearer <current-proxy-key>" \
+  http://127.0.0.1:8000/v1/apikey/rotate
+
+# Invalidate the current key (204 No Content).
+curl --fail --show-error -X DELETE \
+  -H "Authorization: Bearer <current-proxy-key>" \
+  http://127.0.0.1:8000/v1/apikey
+```
+
+After invalidation, use the operator key-creation workflow to issue a replacement
+key; the invalidated key cannot be used for another self-service request.
 
 ## 7 Bridging a Local Provider
 
@@ -252,10 +360,10 @@ Full guide: [Getting Started: bridge](../getting-started/bridge.md).
 
 | Symptom | Fix |
 |---|---|
-| HTTP 401 on `/v1/*` | Wrong/revoked proxy key; check `roxyllm proxy key list`, create a new key |
+| HTTP 401 on `/v1/*` | Wrong/revoked proxy key; rotate a still-valid current key with `roxyllm apikey rotate`, or create a new key with the operator CLI |
 | HTTP 401 on `/api/v1/*` or locked Web UI | Management token missing/wrong (`LLMPROXY_MANAGEMENT_TOKEN`) |
 | Model not reachable (403) | Model outside the account selection - fix with `account select` |
-| HTTP 503 "bridge offline" | Bridge not connected - check `roxyllm bridge list`, restart the bridge |
+| HTTP 503 "bridge offline" | Bridge not connected - check `roxyllm proxy bridge list`, restart the bridge |
 | Port in use / permission denied | Choose a free `--port` / `--web-port` (port 80 needs root) |
 
 The full table is in the [Operations Manual, chapter 12](../operations/OperationsManual.md).

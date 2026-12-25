@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=77"]
+requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -9,6 +9,12 @@ description = "RoxyLLM - reverse proxy LLM management for your LLM providers"
 readme = "README.md"
 # Task #0036: the project is released under Apache-2.0 (SPDX, PEP 639).
 license = "Apache-2.0"
+# Task #0056: modern PEP 639 metadata for a future PyPI release.
+license-files = ["LICENSE"]
+authors = [
+    {name = "Manuel Schreiner", email = "info@io-expert.com"},
+]
+keywords = ["llm", "proxy", "openai-compatible"]
 requires-python = ">=3.11"
 dependencies = [
     "pydantic==2.14.4",
@@ -24,15 +30,15 @@ dependencies = [
 # `python -m roxyllm` and `python -m roxyllm.bridge` keep working.
 roxyllm = "roxyllm.cli:main"
 
-[tool.setuptools]
-# Ship the Apache-2.0 license text inside the wheel (PEP 639, Task #0036).
-license-files = ["LICENSE"]
+[project.urls]
+Repository = "https://github.com/schreinerman/roxyllm"
+Issues = "https://github.com/schreinerman/roxyllm/issues"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-roxyllm = ["proxy/webui/*.html"]
+roxyllm = ["proxy/webui/*.html", "opencode/skills/*/SKILL.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -3,6 +3,7 @@
 | Version | Date | Author |
 |---|---|---|
 | 0.2-en (RoxyLLM 0.2.0) | 2026-12-16 | RoxyLLM project (MAInu agent, Task #0029: English documentation; counterpart of `Betriebshandbuch.md`) |
+| 0.3-en (RoxyLLM 0.3.0) | 2026-12-25 | RoxyLLM project (MAInu agent, Task #0071: API key rotation and invalidation) |
 
 ## 1 Introduction and Purpose
 
@@ -67,6 +68,8 @@ dedicated `/webui` location while `/` and `/ui` forward there (307):
 | `GET /v1/models` | proxy | proxy key | Account-scoped model list |
 | `POST /v1/chat/completions` | proxy | proxy key | Forward a chat completion to the provider |
 | `GET /openconfig.json` | both | proxy key | Client export in opencode format (web copy: baseURL = proxy port) |
+| `POST /v1/apikey/rotate` | proxy | current proxy key | Rotate only the current key; one-time new-key response |
+| `DELETE /v1/apikey` | proxy | current proxy key | Invalidate only the current key |
 | `GET /`, `GET /ui` | web | none | Web UI shell (static page, no data); shared-port mode: forward to `/webui` |
 | `GET /webui` | both | none | Shared-port mode: Web UI shell; web interface: forward to `/` |
 | `/api/v1/*` | web | management token | Configuration (providers, models, accounts, keys, bridges) |
@@ -77,8 +80,8 @@ dedicated `/webui` location while `/` and `/ui` forward there (307):
 |---|---|
 | Operating system | macOS, Linux or Windows (WSL / Ubuntu 24.04) - all scripts are cross-platform |
 | Python | 3.11 or newer (developed and tested on 3.13) |
-| Package management | pip within venv; installation only via `install.sh` (Hard Rule #5) |
-| Runtime environment | Virtual Python environment `.venv` (created by `install.sh`) |
+| Package management | Development: `install.sh` (MAInu Hard Rule #5). Package users: pip in a venv or pipx (below) |
+| Runtime environment | pip uses a virtual Python environment `.venv`; pipx manages an isolated environment automatically |
 | Network | Access to the registered LLM providers (HTTP/HTTPS) |
 | Port | Proxy default `8000` (`--port`, env `LLMPROXY_PORT`), web interface default `80` (`--web-port`, env `LLMPROXY_WEB_PORT`); default bind is `127.0.0.1` (loopback) only. Port 80 cannot be bound without root rights - then choose `--web-port <free>`. Equal ports = shared-port mode (one server, Web UI served at `/webui`, `/` and `/ui` forward there) |
 | Hardware | Minimal - RoxyLLM performs no inference; no GPU required |
@@ -89,7 +92,7 @@ pydantic==2.14.4, httpx==0.29.0, fastapi==0.168.0, uvicorn==0.56.0.
 
 ## 4 Installation and Deployment
 
-Installation (the only allowed path, idempotent, re-runnable):
+Development installation (MAInu Hard Rule #5; idempotent, re-runnable):
 
 ```bash
 cd project
@@ -104,12 +107,36 @@ when a git repo is present (governance STD-006, script
 validation tools: actionlint and gitlab-ci-local - errors there are warnings
 only.
 
-Build (syntax/import check, no artifacts):
+### End-user package installation
+
+For a normal CLI installation, use pip inside a virtual environment:
+
+```bash
+python3 -m venv .venv && source .venv/bin/activate
+python -m pip install "git+https://github.com/schreinerman/roxyllm.git"
+```
+
+Or use pipx for an isolated CLI installation on your PATH:
+
+```bash
+pipx install "git+https://github.com/schreinerman/roxyllm.git"
+```
+
+After a future release is published to PyPI, both routes use the package name
+directly: `python -m pip install roxyllm` or `pipx install roxyllm`. These are
+future release instructions, not a claim of an existing PyPI publication.
+Verify with `roxyllm proxy --version` and `roxyllm proxy --help`.
+
+Build (syntax/import check and distribution archives):
 
 ```bash
 cd project
 bash build.sh
 ```
+
+The script creates `dist/roxyllm-<version>-py3-none-any.whl` and
+`dist/roxyllm-<version>.tar.gz`. Both are suitable for a future PyPI release;
+the build does not upload anything.
 
 Deployment: a Docker Compose stack is included (`Dockerfile` +
 `docker-compose.yml`): container runs as the non-root user `llmproxy`, data
@@ -139,31 +166,33 @@ an automated deployment is included (TBD).
 | `LLMPROXY_SECURITY_CONTACT` (+ `_EXPIRES`, `_ENCRYPTION`, `_POLICY`, `_ACKNOWLEDGMENTS`, `_CANONICAL`, `_LANGUAGES`) | Fields of the RFC 9116 `security.txt` served at `/.well-known/security.txt` (alias `/security.txt`); docker-compose.yml forwards them from `.env` (Task #0040). `_CONTACT` is required (`mailto:`/`https:`/`callto:` URI); unset/invalid = the endpoint answers 404 | unset (404) |
 
 Provider, account and key configuration does **not** happen through operator
-files but through the CLI (registration writes into the data directory).
-Provider credentials are only passed via `--credential-stdin` or
-`--credential-env VAR` - never as a command-line argument (HARD-003). Proxy
-keys are stored only as SHA-256 hashes. This manual deliberately contains no
-secret values.
+files but through the CLI, the authenticated management API, or the Web UI.
+For CLI provider credentials, use `--credential-stdin` or `--credential-env VAR`
+- never a command-line argument (HARD-003). The Web UI and management API
+accept write-only credential input and never return it. Task #0068 adds
+`PUT/DELETE /api/v1/providers/{provider_id}/credential` to set, replace, or
+remove only the credential while preserving the provider and its models.
+Proxy keys are stored only as SHA-256 hashes. This manual deliberately contains
+no secret values.
 
 ## 6 Start, Stop and Restart
 
 Start (local operation):
 
 ```bash
-cd project
-bash run.sh serve            # proxy on 127.0.0.1:8000, Web UI on 127.0.0.1:80
+roxyllm proxy serve            # proxy on 127.0.0.1:8000, Web UI on 127.0.0.1:80
 # Port 80 cannot be bound without root rights - then choose a different web port:
-bash run.sh serve --port 8000 --web-port 8080
+roxyllm proxy serve --port 8000 --web-port 8080
 # Shared-port mode (one server, Web UI served at /webui, / and /ui forward there):
-bash run.sh serve --port 8000 --web-port 8000
+roxyllm proxy serve --port 8000 --web-port 8000
 # or with a different bind:
-bash run.sh serve --host 0.0.0.0 --port 8000 --web-host 0.0.0.0 --web-port 8080
-# Ports from the environment file (Task #0035; CLI flags override):
-LLMPROXY_PORT=8000 LLMPROXY_WEB_PORT=8080 bash run.sh serve
+roxyllm proxy serve --host 0.0.0.0 --port 8000 --web-host 0.0.0.0 --web-port 8080
+# Ports from the environment (Task #0035; CLI flags override):
+LLMPROXY_PORT=8000 LLMPROXY_WEB_PORT=8080 roxyllm proxy serve
 ```
 
-After installation the entry point `roxyllm` (via `pip install -e .`) is also
-available directly in the active venv.
+After a Python package installation, the `roxyllm` entry point is available
+directly in the active pip environment or on pipx's PATH.
 
 Stop: terminate the process (Ctrl-C in the foreground or `SIGTERM`); uvicorn
 shuts down cleanly. There is no daemon manager and no service definition in
@@ -185,8 +214,7 @@ Workflow:
 ```bash
 # 1. Create a bridge token (on the proxy machine). Two ways:
 #    a) CLI - BEFORE the proxy start, so the running server sees the entry:
-cd project
-bash run.sh bridge add --label laptop
+roxyllm proxy bridge add --label laptop
 #       -> the plaintext token is printed EXACTLY ONCE; only the SHA-256
 #          hash is stored (like proxy keys).
 #    b) Web UI (Bridges section, login with the management token) - also
@@ -196,7 +224,7 @@ bash run.sh bridge add --label laptop
 #       online/offline status and a Revoke button.
 
 # 2. Start the bridge on the machine running the local provider:
-.venv/bin/roxyllm bridge -u https://proxy.example.com \
+roxyllm bridge -u https://proxy.example.com \
   -t <bridge-token> -p http://127.0.0.1:8000/
 #    Recommended instead of -t: --token-env VAR (argv is readable by other
 #    users on most systems). The token is never logged.
@@ -209,7 +237,7 @@ bash run.sh bridge add --label laptop
 
 # 3. Scan the models through the bridge and use them like any other provider
 #    (account selection, proxy key, openconfig.json):
-bash run.sh model scan bridge-<token_id>
+roxyllm proxy model scan bridge-<token_id>
 ```
 
 The onboarded provider is a full provider (`bridge-<token_id>`, type
@@ -223,7 +251,7 @@ KEY`): the bridge sends it as `Authorization: Bearer` to the local
 provider only - it never travels through the bridge tunnel, is never stored
 by the proxy and never logged (Task #0033).
 
-Revocation: `bash run.sh bridge revoke <token_id>` (CLI) or
+Revocation: `roxyllm proxy bridge revoke <token_id>` (CLI) or
 `DELETE /api/v1/bridges/<token_id>` (management API - disconnects a live
 bridge immediately). A revoked bridge answers with HTTP 503 ("bridge
 offline"); the provider record is preserved.
@@ -289,10 +317,33 @@ create a new one (chapter 12).
   in constant time (`hmac.compare_digest`). Generated keys are printed
   **exactly once** in the terminal at creation (key delivery) and are never
   logged, listed or shown again. Operator-supplied keys only via
-  `--key-stdin`/`--key-env`, never via argv.
+  `--key-stdin`/`--key-env`, never via argv. The explicit rotation response is
+  the one additional one-time plaintext delivery; the new key is never logged,
+  listed, or persisted in plaintext.
+- **Self-service key lifecycle (Task #0071):** A valid current proxy key can
+  rotate itself with `POST /v1/apikey/rotate` or invalidate itself with
+  `DELETE /v1/apikey`. Rotation replaces only that record's hash and returns
+  the new plaintext key once in `api_key`; invalidation returns 204. Other
+  keys, account scoping, and the operator management API are unchanged. These
+  endpoints use client proxy keys, never the management token.
+
+  ```bash
+  curl --fail --show-error -X POST \
+    -H "Authorization: Bearer <current-proxy-key>" \
+    http://127.0.0.1:8000/v1/apikey/rotate
+
+  curl --fail --show-error -X DELETE \
+    -H "Authorization: Bearer <current-proxy-key>" \
+    http://127.0.0.1:8000/v1/apikey
+  ```
+
+  The CLI equivalents are `roxyllm apikey rotate` and
+  `roxyllm apikey invalidate`. Rotation with `--update-opencode` updates only
+  matching `apiKey` values in the selected opencode.json and keeps a backup.
 - **Credential isolation (HARD-001):** Provider credentials are resolved only
-  server-side from the registration; the client key is never forwarded.
-  Provider response bodies are redacted before client output.
+  server-side from the SecretsStore (registration or credential update); the
+  client key is never forwarded. Provider response bodies are redacted before
+  client output.
 - **Account scoping (HARD-004):** A key reaches only the providers and models
   selected inside its account; an empty selection reaches nothing (secure by
   default).
@@ -319,8 +370,9 @@ create a new one (chapter 12).
   token in argv (process list/shell history); `--token-env VAR` is the
   recommended delivery.
 - **Confidentiality:** Never write provider credentials or proxy key material
-  into logs, error messages or exports - exception: the client's own proxy
-  key in the `openconfig.json` export (REQ-100). Bridge frames (including the
+  into logs, error messages or exports - exceptions: the client's own proxy
+  key in the `openconfig.json` export (REQ-100) and the one-time new key in the
+  explicit rotation response (Task #0071). Bridge frames (including the
   hello with the token) are never logged.
 - **Vulnerability disclosure (EU CRA, Task #0040):** The manufacturer's CVD
   policy for the RoxyLLM product is `doc/security/cvd-policy.md`
@@ -339,7 +391,7 @@ create a new one (chapter 12).
 |---|---|---|
 | `ERROR: virtual environment missing. Run: bash install.sh` | `.venv` missing | Run `bash install.sh` in the `project/` folder |
 | `ERROR: python3 not found` | Python < 3.11 missing | Install Python 3.11+, then `install.sh` |
-| HTTP 401 on an API call | Proxy key missing, wrong or revoked | Check the key (`roxyllm proxy key list`); if lost, create a new key (`roxyllm proxy key add <account_id>` - the plaintext is not stored, printed once) |
+| HTTP 401 on an API call | Proxy key missing, wrong or revoked | Rotate a still-valid current key with `roxyllm apikey rotate`; if lost or revoked, create a new key (`roxyllm proxy key add <account_id>` - the plaintext is not stored, printed once) |
 | A model is not reachable with a key (404/error) | The model lies outside the account selection (HARD-004) | Fix the selection with `roxyllm proxy account select <account_id> ...` |
 | Provider not found: `provider '<id>' is not registered` | Provider not registered | `roxyllm proxy provider add --type ... --name ... --base-url ... --credential-stdin` |
 | Port already in use | `serve --port 8000` or `serve --web-port 80` taken | Different port: `roxyllm proxy serve --port <free>` or `--web-port <free>` (both ports are bound before start - a busy port aborts the start cleanly, one server never runs alone) |
@@ -347,8 +399,8 @@ create a new one (chapter 12).
 | Forwarding timeout | Provider answers slowly | The timeout is fixed at 120 s (`FORWARD_TIMEOUT` in `src/roxyllm/proxy/forwarding.py`); check provider reachability |
 | Manual model parameters discarded after re-scan | Earlier defect in `persist_scan` (fixed, Task #0003) | Update the project; regression tests cover the case |
 | Secret warning on push | Pre-push hook (STD-006) found a finding | Read the message from `scripts/security-check-local.py` and fix the finding |
-| Chat request returns HTTP 503 "bridge offline" | The provider's bridge is not connected (off, revoked or reconnecting) | Check `roxyllm bridge list` (status) or `GET /api/v1/bridges`; restart `roxyllm bridge` on the provider machine; for a revoked token create a new one (chapter 7) |
-| `roxyllm bridge`: "the proxy rejected the bridge token" | Token revoked or wrong | Check the token (`roxyllm bridge list`), create a new one if needed; the CLI deliberately does not retry this |
+| Chat request returns HTTP 503 "bridge offline" | The provider's bridge is not connected (off, revoked or reconnecting) | Check `roxyllm proxy bridge list` (status) or `GET /api/v1/bridges`; restart `roxyllm bridge` on the provider machine; for a revoked token create a new one (chapter 7) |
+| `roxyllm bridge`: "the proxy rejected the bridge token" | Token revoked or wrong | Check the token (`roxyllm proxy bridge list`), create a new one if needed; the CLI deliberately does not retry this |
 | Bridge connects but the proxy does not see the token entry | Token created via CLI after the proxy start (the server cached the directory at start) | Restart the proxy or create the token via the management API (`POST /api/v1/bridges`) |
 
 ## 13 Contacts and Responsibilities

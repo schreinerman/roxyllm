@@ -1,0 +1,112 @@
+# Changelog
+
+All notable changes to RoxyLLM are documented here. Version numbers follow
+Semantic Versioning. Each release section names the commits used for the
+comparison; a local tag does not imply that the tag was pushed.
+
+## [Unreleased]
+
+Changes in the working tree after local tag `v0.3.0`
+(`2553677f121569ce874b3caa978de99e0597f300`). The package version is still
+`0.3.0`; no new version or tag has been created.
+
+### Added
+
+- `roxyllm download opencode-config` downloads an authenticated OpenCode
+  configuration, creates a timestamped backup, and supports an explicit file
+  target with `-f/--file` (Task #0070).
+- `roxyllm apikey rotate` and `roxyllm apikey invalidate` manage the current
+  proxy key. Rotation returns the new key once and can selectively update an
+  OpenCode configuration with `--update-opencode` (Task #0071).
+- Native collapsible groups for providers, accounts, proxy keys, and bridges
+  in the Web UI. Groups start closed and explicit open state survives
+  refreshes (Task #0067).
+
+### Changed
+
+- Aligned runtime API operation IDs with the API contract and added exact
+  contract/runtime equality tests for both app factories (Task #0065).
+- Added the requirement-to-test mapping, Markdown report generator, and report
+  publication to GitHub Actions, GitLab CI, and Azure Pipelines (Task #0061).
+- GitHub Actions and Azure test jobs now install the package with
+  `python -m pip install -e .` before pytest (Task #0060).
+- Updated packaging metadata and installation documentation for direct CLI
+  use and future PyPI installation (Task #0056).
+
+### Security
+
+- Disabled FastAPI's automatic `/openapi.json`, `/docs`,
+  `/docs/oauth2-redirect`, and `/redoc` routes in both app factories. In-process
+  schema generation remains available for contract tests (Task #0066).
+
+### Documentation and verification
+
+- Refreshed security and consistency documentation with local verification
+  evidence. Hosted pipeline results, DAST/pentest, and container/compose builds
+  remain separate open checks (Tasks #0058 and #0064).
+
+## [0.3.0] - 2026-12-25
+
+Comparison: `6117960263171d1aa959ac84a6ba21b6e98b9587` (0.2.0) to
+`2553677f121569ce874b3caa978de99e0597f300` (local tag `v0.3.0`). The tag has
+not been pushed to the remote.
+
+### Added
+
+- Friendly client model handles, account default models, model aliases, and
+  account-level alias bindings with account-scoped resolution (Tasks #0032,
+  #0044, #0051, and #0054; ADR-0005 and ADR-0006). Aliases survive provider
+  re-scans.
+- Web UI bridge-token management, bridge-local provider credentials, bridge
+  JSON configuration, and daemon mode (Tasks #0031, #0033, and #0034).
+- Status API token backward paths and anonymized machine visibility (Task
+  #0038).
+- One shared upstream HTTP connection pool for proxy forwarding, avoiding a
+  new connection for every chat completion (Task #0048).
+- Security response headers, operator-supplied `security.txt`, and the CRA and
+  cybersecurity artifact set (Tasks #0039 and #0040).
+- Local `deploy.sh`, split/shared-port configuration, and the test-server port
+  layout (Tasks #0035, #0043, and #0046).
+- Apache-2.0 licensing and packaging metadata (Task #0036).
+
+### Changed
+
+- Set the package and runtime version to `0.3.0` (Task #0059).
+- Updated the Web UI, API contract, and documentation for the features
+  above.
+
+### Documentation
+
+- Added the marketing overview and refreshed the user, operations, getting
+  started, and security documentation (Tasks #0036 and #0047).
+
+## [0.2.0] - 2026-12-16
+
+Comparison: `e0699e36510ed2637df689064ed95e6a1245ed3c` (0.1.0) to
+`6117960263171d1aa959ac84a6ba21b6e98b9587` (0.2.0 version commit).
+
+### Added
+
+- V2-native `openconfig.json` export with full routing references and the
+  status API with client-activity counts (Tasks #0017 and #0020).
+- The RoxyLLM distribution/package rename and one `roxyllm` CLI with `proxy`
+  and `bridge` subcommands (Task #0026).
+- Pure-Python wheel artifacts and versioned build output (Task #0027).
+- English documentation and the initial logo asset set (Tasks #0029 and
+  #0030).
+
+### Changed
+
+- Renamed the distribution from `llmproxy` to `roxyllm`, removed the old
+  console scripts, and moved the import package to `roxyllm` (Task #0026).
+
+## [0.1.0] - 2026-12-15
+
+Initial checked-in baseline: `e0699e36510ed2637df689064ed95e6a1245ed3c`, under
+the distribution name `llmproxy`.
+
+### Added
+
+- Initial provider registration and model discovery, account-scoped proxy
+  authentication, request forwarding, OpenCode configuration export, Web UI and
+  management API, and outbound provider bridge functionality.

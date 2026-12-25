@@ -448,7 +448,8 @@ def test_export_answers_as_a_download(environment) -> None:
 
 def test_openapi_spec_includes_the_openconfig_path(environment) -> None:
     client, *_ = environment
-    spec = client.get("/openapi.json").json()
+    # Task #0066: the schema remains available in-process; its HTTP route is disabled.
+    spec = client.app.openapi()
     assert "/openconfig.json" in spec["paths"]
     operation = spec["paths"]["/openconfig.json"]["get"]
     assert operation["security"] == [{"HTTPBearer": []}]

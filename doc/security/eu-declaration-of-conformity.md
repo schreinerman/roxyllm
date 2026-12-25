@@ -6,6 +6,7 @@
 > permitted). Product class: Default (unlisted) → conformity assessment
 > **Module A** (internal control). Keep with the Annex VII technical
 > documentation for 10 years or the support period, whichever is longer.
+> Task #0064 refresh (2026-12-25) records local evidence only.
 >
 > **Not yet signed — do not publish as valid compliance proof.**
 
@@ -17,9 +18,10 @@
 
 1. **Product**: Serially-produced software product (proxy server with
    digital elements), trade name **RoxyLLM**, distribution name
-   `roxyllm`, version **0.2.x** (exact version per release: wheel
-   `roxyllm-<version>-py3-none-any.whl` / Docker image tag).
-
+   `roxyllm`, version **TBD per release**. The Task #0064 local assessment
+   covered package 0.3.0 and the standalone clone's local `v0.3.0` tag;
+   the exact intended release commit is pending Task #0057. Use the
+   exact wheel/image tag when signing.
 2. **Manufacturer**: Manuel Schreiner (io-expert)
    Address: <TBD — street, postal code, city, country>
    E-mail: info@io-expert.com
@@ -75,6 +77,19 @@ longer:
 | Compliance check report | `doc/security/cra-compliance-check.md` |
 | Test/scan reports | `doc/security/cybersec-check-report.md`, `doc/security/trivy-report.md`, pipeline artefacts |
 
+## Task #0064 local evidence (not a signature)
+
+- Source tree: 406 tests passed; local `v0.3.0` tag: 401 tests passed.
+- Ruff passed on both trees; pip-audit 2.10.1 reported no known
+  vulnerabilities; Semgrep 1.189.0 reported 0 findings; Trivy 0.77.0
+  reference-SBOM scans reported 0 vulnerabilities.
+- The local tag is commit `2553677f121569ce874b3caa978de99e0597f300`.
+  Task #0057 has not defined the exact intended release scope. Hosted
+  GitHub, GitLab, and Azure results for that commit are not verified.
+- DAST, penetration testing, and container/compose builds were not run.
+  The DoC remains unsigned with the manufacturer address TBD. No legal
+  compliance certification or market-placement claim is made.
+
 Signed for and on behalf of the manufacturer:
 
 Signature: ______________________
@@ -86,5 +101,7 @@ Place, date: ______________________
 ---
 
 > Open points before signing: fill the manufacturer address (item 2);
-> fix the exact product version per release (item 1); re-run the
-> compliance check (no high+ findings) immediately before placement.
+> fix the exact product version per release (item 1) after Task #0057;
+> re-run the compliance check on the exact intended release commit.
+> Local 0.3.0 checks found no High/Critical findings in their checked
+> scope, but they are not a substitute for that release review.

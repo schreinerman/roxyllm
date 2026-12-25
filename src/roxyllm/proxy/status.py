@@ -11,7 +11,8 @@ not even the stored hash) and no provider credential (only the
 ``credential_set`` boolean). Client identities are exposed only as
 COUNTS and ANONYMIZED machine ids (a truncated one-way hash of the
 fingerprint - Task #0038); the ``ClientActivityTracker`` keeps the raw
-fingerprints, User-Agents and source addresses private.
+fingerprints, User-Agents and source addresses private. Task #0069 adds
+only aggregate per-model client counts and last-seen timestamps.
 
 The builder calls ``ConfigStore.refresh_if_changed`` first, so the
 snapshot also reflects configuration changes made by the CLI in another
@@ -46,12 +47,19 @@ class StatusProvider(BaseModel):
 
 
 class StatusModel(BaseModel):
-    """Model node of the status diagram (REQ-002 parameters live in /models)."""
+    """Model node with live client usage (Task #0069)."""
 
     provider_id: str
     model_id: str
     ref: str
     display_name: str
+    clients_active: int = Field(
+        description="Active client connections that used this model within the window."
+    )
+    last_seen: datetime | None = Field(
+        default=None,
+        description="Last forwarded chat request for this model, if any.",
+    )
 
 
 class StatusAccount(BaseModel):
@@ -137,6 +145,9 @@ def build_status(
     config.refresh_if_changed()
 
     models = config.list_models()
+    model_activity: dict[str, dict] = {
+        model.ref: {"clients_active": 0, "last_seen": None} for model in models
+    }
     model_counts: dict[str, int] = {}
     for model in models:
         model_counts[model.provider_id] = model_counts.get(model.provider_id, 0) + 1
@@ -178,6 +189,19 @@ def build_status(
                 ],
             )
         )
+        # Task #0069: aggregate resolved-model usage over the CURRENT keys.
+        # The same client using two tokens counts once per token, matching
+        # StatusClients.active_total; revoked tokens are excluded here.
+        for ref, model_stats in activity.model_stats(record.key_id).items():
+            if ref not in model_activity:
+                continue
+            current = model_activity[ref]
+            current["clients_active"] += model_stats["clients_active"]
+            if model_stats["last_seen"] is not None and (
+                current["last_seen"] is None
+                or model_stats["last_seen"] > current["last_seen"]
+            ):
+                current["last_seen"] = model_stats["last_seen"]
 
     return StatusSnapshot(
         generated_at=datetime.now(timezone.utc),
@@ -193,6 +217,8 @@ def build_status(
                 model_id=model.model_id,
                 ref=model.ref,
                 display_name=model.display_name,
+                clients_active=model_activity[model.ref]["clients_active"],
+                last_seen=model_activity[model.ref]["last_seen"],
             )
             for model in models
         ],

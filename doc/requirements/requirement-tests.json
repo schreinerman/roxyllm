@@ -1,0 +1,115 @@
+{
+  "requirements": [
+    {
+      "id": "REQ-001",
+      "title": "Provider registration",
+      "tests": [
+        "tests.unit.test_provider_registry::test_register_each_known_provider_type_reads_back",
+        "tests.unit.test_management_api::test_provider_register_list_unregister",
+        "tests.unit.test_provider_registry::test_credential_can_be_set_replaced_and_removed",
+        "tests.unit.test_management_api::test_provider_credential_can_be_set_replaced_and_removed"
+      ],
+      "external": "Live-provider smoke remains open (Task #0063)."
+    },
+    {
+      "id": "REQ-002",
+      "title": "Model discovery and model parameters",
+      "tests": [
+        "tests.unit.test_model_discovery::test_scan_with_provider_metadata_auto_detects",
+        "tests.unit.test_model_discovery::test_scan_without_metadata_marks_models_manual",
+        "tests.integration.test_discovery_stub_server::test_full_flow_ollama_with_metadata_over_real_http",
+        "tests.integration.test_discovery_stub_server::test_full_flow_openai_stub_without_metadata"
+      ]
+    },
+    {
+      "id": "REQ-003",
+      "title": "Proxy authentication and credential isolation",
+      "tests": [
+        "tests.integration.test_proxy_stub_server::test_request_arrives_with_provider_credential_and_without_client_key",
+        "tests.integration.test_proxy_stub_server::test_missing_and_wrong_proxy_keys_are_rejected",
+        "tests.unit.test_forwarding::test_provider_echoing_credential_is_redacted",
+        "tests.unit.test_apikey_api::test_rotate_rejects_missing_or_wrong_key",
+        "tests.unit.test_apikey_api::test_invalidate_rejects_missing_or_wrong_key"
+      ]
+    },
+    {
+      "id": "REQ-004",
+      "title": "Accounts and key mapping",
+      "tests": [
+        "tests.integration.test_proxy_stub_server::test_two_keys_see_different_account_views",
+        "tests.integration.test_proxy_stub_server::test_model_outside_account_selection_is_not_reachable_over_http",
+        "tests.unit.test_account_service::test_authenticate_maps_key_to_account",
+        "tests.unit.test_apikey_api::test_rotate_returns_one_time_key_and_invalidates_only_current_key",
+        "tests.unit.test_apikey_api::test_invalidate_removes_only_current_key"
+      ]
+    },
+    {
+      "id": "REQ-005",
+      "title": "openconfig.json download",
+      "tests": [
+        "tests.unit.test_openconfig_export::test_export_matches_the_opencode_example_shape",
+        "tests.unit.test_openconfig_export::test_export_rejects_missing_or_wrong_proxy_key",
+        "tests.unit.test_openconfig_export::test_export_carries_the_v2_providers_block"
+      ]
+    },
+    {
+      "id": "REQ-006",
+      "title": "Web UI for proxy configuration",
+      "tests": [
+        "tests.unit.test_management_api::test_every_management_endpoint_rejects_unauthenticated",
+        "tests.unit.test_management_api::test_provider_credential_can_be_set_replaced_and_removed",
+        "tests.unit.test_webui::test_full_configuration_flow_smoke",
+        "tests.unit.test_webui::test_ui_has_provider_credential_controls",
+        "tests.unit.test_openapi_contract::test_management_operations_exist_in_contract_and_app"
+      ],
+      "external": "Task #0068 browser smoke passed with 10 masked PNG screenshots; hosted pipeline evidence remains separate."
+    },
+    {
+      "id": "REQ-007",
+      "title": "Start/stop via web preview",
+      "tests": [
+        "tests.integration.test_preview_start_stop::test_roxyllm_module_registered",
+        "tests.integration.test_preview_start_stop::test_preview_starts_and_stops_proxy",
+        "tests.integration.test_dual_port_serve::test_split_port_serve"
+      ]
+    },
+    {
+      "id": "REQ-100",
+      "title": "Secure key handling",
+      "tests": [
+        "tests.unit.test_store::test_proxy_key_stored_as_hash_only",
+        "tests.unit.test_store::test_credentials_are_separate_from_config",
+        "tests.unit.test_forwarding::test_provider_echoing_credential_is_redacted",
+        "tests.unit.test_management_api::test_no_secret_in_management_responses_or_logs",
+        "tests.unit.test_management_api::test_provider_credential_can_be_set_replaced_and_removed",
+        "tests.unit.test_proxy_server::test_no_log_output_contains_key_material",
+        "tests.unit.test_bridge_server::test_plaintext_token_is_never_logged",
+        "tests.unit.test_apikey_api::test_rotate_returns_one_time_key_and_invalidates_only_current_key",
+        "tests.unit.test_apikey_cli::test_rotate_api_key_http_error_does_not_leak_key",
+        "tests.unit.test_apikey_cli::test_replace_opencode_api_key_changes_only_api_key_values"
+      ],
+      "external": "Credential rotation and redaction remediation remains open (Task #0062)."
+    },
+    {
+      "id": "REQ-101",
+      "title": "Testability and CI",
+      "tests": [
+        "tests.unit.test_requirement_traceability::test_mapping_covers_every_requirement",
+        "tests.unit.test_requirement_traceability::test_report_marks_all_mapped_tests_passed",
+        "tests.unit.test_requirement_traceability::test_report_marks_missing_and_failed_tests"
+      ],
+      "external": "Green hosted GitHub, GitLab, and Azure results for the exact release commit must be archived separately."
+    },
+    {
+      "id": "REQ-200",
+      "title": "NIS2 / CRA baseline",
+      "tests": [
+        "tests.unit.test_security_headers::test_security_headers_on_every_surface",
+        "tests.unit.test_security_txt::test_serves_configured_file_on_both_surfaces",
+        "tests.unit.test_openapi_contract::test_security_txt_operations_exist_in_contract_and_app",
+        "tests.unit.test_status_api::test_status_never_carries_key_material"
+      ],
+      "external": "Current 0.3.0 CRA and cybersecurity checks remain open (Task #0064)."
+    }
+  ]
+}

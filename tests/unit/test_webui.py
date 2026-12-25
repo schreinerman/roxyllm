@@ -91,6 +91,28 @@ def test_ui_page_file_is_the_served_page() -> None:
     assert WEBUI_PAGE_PATH.read_text(encoding="utf-8").startswith("<!DOCTYPE html>")
 
 
+def test_ui_entity_groups_start_closed(environment) -> None:
+    """Task #0067: entity groups use native disclosure widgets and start closed."""
+    body = environment.client.get("/webui").text
+    assert 'document.createElement("details")' in body
+    assert "entity-group" in body
+    assert "openGroups: new Set()" in body
+    assert "group.open = state.openGroups.has(key)" in body
+
+
+def test_ui_has_provider_credential_controls(environment) -> None:
+    """Task #0068: each provider can set/replace or remove its credential."""
+    body = environment.client.get("/webui").text
+    assert 'class="row credential-form"' in body
+    assert 'data-act="save-credential"' in body
+    assert 'data-act="remove-credential"' in body
+    assert 'api("PUT"' in body
+    assert 'api("DELETE"' in body
+    assert "/credential" in body
+    assert 'type="password"' in body
+    assert PROVIDER_CREDENTIAL not in body
+
+
 def test_root_and_ui_forward_to_webui(environment) -> None:
     """Task #0035 (port routing): in shared-port mode the root and /ui do
     NOT serve the UI - they forward (307) to /webui.

@@ -23,13 +23,16 @@ start/stop).
 - The contract keeps ONE `HTTPBearer` security scheme for both surfaces;
   every management operation in `openapi/roxyllm.yaml` declares
   `security: [HTTPBearer: []]` and an explicit `operation_id` matching
-  the contract operationId (the contract test pins all 14 ids).
+  the contract operationId. The contract test pins the management operation
+  ids, including `setProviderCredential` and `deleteProviderCredential`.
 
-## Endpoints (14 operations, all operator-authenticated)
+## Endpoints (all operator-authenticated)
 
 - Providers (REQ-001): `GET/POST /api/v1/providers`,
   `DELETE /api/v1/providers/{provider_id}` (204; cascades models +
-  credential).
+  credential), and `PUT/DELETE /api/v1/providers/{provider_id}/credential`
+  (set/replace or remove only the credential; the provider and its models
+  remain registered; Task #0068).
 - Models (REQ-002): `POST /api/v1/providers/{id}/models/scan` (persists,
   returns detected/missing fields; 502 when the provider is unreachable),
   `GET /api/v1/providers/{id}/models`,
@@ -54,9 +57,10 @@ start/stop).
 
 ## Secret handling (HARD-003 / REQ-100)
 
-- Provider credentials are WRITE-ONLY: accepted in the registration body,
-  stored in the SecretsStore, never returned. Responses carry only the
-  `credential_set` boolean (`SecretsStore.has_credential`).
+- Provider credentials are WRITE-ONLY: accepted in the registration body or
+  the credential update body, stored in the SecretsStore, never returned.
+  Responses carry only the `credential_set` boolean (`SecretsStore.has_credential`).
+  Blank credentials are rejected; removing an absent credential is idempotent.
 - Generated proxy keys are delivered EXACTLY ONCE in the `api_key` field
   of the `POST /api/v1/keys` response (one-time delivery, same pattern as
   the CLI print). Key listings contain NO key material - not even the
@@ -71,7 +75,7 @@ start/stop).
 ## Testing
 
 - `tests/unit/test_management_api.py` (TestClient + MockTransport stub):
-  401 matrix over all 14 endpoints, client-key separation, unconfigured
+  401 matrix over every management endpoint, client-key separation, unconfigured
   surface, env-var token, every operation, one-time delivery, 409
   duplicate, cascade revocation, caplog.
 - `tests/unit/test_openapi_contract.py` pins the management operationIds

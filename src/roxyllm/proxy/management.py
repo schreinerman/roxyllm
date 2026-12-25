@@ -9,6 +9,7 @@ Endpoints (all authenticated, HARD-002):
 
 - ``GET/POST /api/v1/providers``                      - provider list/register (REQ-001)
 - ``DELETE /api/v1/providers/{id}``                   - provider unregister (REQ-001)
+- ``PUT/DELETE /api/v1/providers/{id}/credential``    - credential set/remove (Task #0068)
 - ``POST /api/v1/providers/{id}/models/scan``         - model scan (REQ-002)
 - ``GET /api/v1/providers/{id}/models``               - model list (REQ-002)
 - ``PATCH /api/v1/providers/{id}/models/{model_id}``  - manual parameters (REQ-002)
@@ -34,9 +35,9 @@ Security design (HARD-002, HARD-003, REQ-100):
 - Every endpoint requires the management token; rejections answer 401 with
   the ``WWW-Authenticate: Bearer`` challenge (same pattern as the proxy
   surface). The 401 detail never reveals whether a token is configured.
-- Provider credentials are write-only: accepted in the registration
-  request body, stored in the SecretsStore, never returned, logged, or
-  listed (responses carry only the ``credential_set`` boolean).
+- Provider credentials are write-only: accepted in registration and
+  credential-update request bodies, stored in the SecretsStore, never
+  returned, logged, or listed (responses carry only ``credential_set``).
 - Generated proxy keys are delivered exactly once in the creation
   response (one-time delivery, ADR-0001 key-delivery pattern); key
   records never contain key material - not even the hash.
@@ -57,7 +58,7 @@ from typing import Annotated, Callable
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, Security
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from roxyllm.accounts import KEEP_DEFAULT_MODEL, AccountError, AccountService
 from roxyllm.bridge.registry import BridgeRegistry
@@ -65,6 +66,7 @@ from roxyllm.bridge.service import BRIDGE_PROVIDER_TYPE, BridgeError, BridgeServ
 from roxyllm.discovery import ModelDiscovery, ModelScanResult
 from roxyllm.providers import (
     ModelNotFoundError,
+    ProviderError,
     ProviderHTTPError,
     ProviderRegistry,
     UnknownProviderTypeError,
@@ -132,6 +134,22 @@ class ProviderRegistration(BaseModel):
             "never returned, logged, or listed again (HARD-003)."
         ),
     )
+
+
+class ProviderCredentialUpdate(BaseModel):
+    """Write-only credential replacement for an existing provider (Task #0068)."""
+
+    credential: str = Field(
+        min_length=1,
+        description="Non-blank provider credential; write-only and never returned.",
+    )
+
+    @field_validator("credential")
+    @classmethod
+    def credential_must_not_be_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("credential must not be empty")
+        return value
 
 
 class ModelParametersUpdate(BaseModel):
@@ -474,6 +492,41 @@ def build_management_router(
     ) -> Response:
         _require_provider(provider_id)
         providers.unregister(provider_id)
+        return Response(status_code=204)
+
+    @router.put(
+        "/providers/{provider_id}/credential",
+        response_model=ProviderPublic,
+        operation_id="setProviderCredential",
+        summary="Set or replace a provider credential (Task #0068)",
+    )
+    def set_provider_credential(
+        provider_id: str,
+        payload: ProviderCredentialUpdate,
+        _: Annotated[None, Depends(require_operator)],
+    ) -> ProviderPublic:
+        try:
+            provider = providers.set_credential(provider_id, payload.credential)
+        except ProviderError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return _provider_public(provider)
+
+    @router.delete(
+        "/providers/{provider_id}/credential",
+        status_code=204,
+        operation_id="deleteProviderCredential",
+        summary="Remove a provider credential (Task #0068)",
+    )
+    def delete_provider_credential(
+        provider_id: str,
+        _: Annotated[None, Depends(require_operator)],
+    ) -> Response:
+        if not providers.remove_credential(provider_id):
+            raise HTTPException(
+                status_code=404, detail=f"provider '{provider_id}' is not registered"
+            )
         return Response(status_code=204)
 
     # --- Models (REQ-002) -------------------------------------------------------

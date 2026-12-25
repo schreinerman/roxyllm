@@ -245,11 +245,10 @@ def test_no_log_output_contains_key_material(
 # --- Contract shape ----------------------------------------------------------------
 
 
-def test_openapi_endpoint_exists(environment) -> None:
+def test_openapi_schema_remains_available_in_process(environment) -> None:
     client, *_ = environment
-    response = client.get("/openapi.json")
-    assert response.status_code == 200
-    spec = response.json()
+    # Task #0066: the HTTP documentation route is disabled; schema generation remains available.
+    spec = client.app.openapi()
     assert {"/health", "/v1/models", "/v1/chat/completions"} <= set(spec["paths"])
 
 

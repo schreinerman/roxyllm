@@ -153,7 +153,7 @@ new token (step 1) to onboard the machine again.
 
 | Symptom | Cause / fix |
 |---|---|
-| Chat returns HTTP 503 "bridge offline" | The bridge is not connected - check `roxyllm bridge list` (proxy side) or `GET /api/v1/bridges`; restart the bridge CLI |
-| `roxyllm bridge`: "the proxy rejected the bridge token" | Token wrong or revoked - check `roxyllm bridge list`, create a new token; the CLI deliberately does not retry this |
+| Chat returns HTTP 503 "bridge offline" | The bridge is not connected - check `roxyllm proxy bridge list` (proxy side) or `GET /api/v1/bridges`; restart the bridge CLI |
+| `roxyllm bridge`: "the proxy rejected the bridge token" | Token wrong or revoked - check `roxyllm proxy bridge list`, create a new token; the CLI deliberately does not retry this |
 | Bridge connects but the proxy does not see the token entry | Token was created via CLI after the proxy start (server caches the data dir) - restart the proxy or create the token via the management API |
 | Local provider unreachable through the bridge | Check the local provider URL (`-p`) and that the provider is up on that machine |

@@ -345,6 +345,32 @@ class ConfigStore:
                 return ProxyKeyRecord.model_validate(record)
         return None
 
+    def replace_proxy_key(self, key_id: str, plaintext_key: str) -> ProxyKeyRecord:
+        """Replace the hash of one existing key, preserving its record metadata.
+
+        Rotation is a single atomic store update: the old hash is not removed
+        in a separate operation, and the account, label, key id and creation
+        timestamp remain unchanged. Only the new SHA-256 hash is persisted.
+        """
+        target_index = next(
+            (
+                index
+                for index, record in enumerate(self._data["proxy_keys"])
+                if record.get("key_id") == key_id
+            ),
+            None,
+        )
+        if target_index is None:
+            raise StorageError("proxy key does not exist")
+        key_hash = hash_proxy_key(plaintext_key)
+        if any(record.get("key_hash") == key_hash for record in self._data["proxy_keys"]):
+            raise StorageError("this proxy key is already registered")
+        record = ProxyKeyRecord.model_validate(self._data["proxy_keys"][target_index])
+        updated = record.model_copy(update={"key_hash": key_hash})
+        self._data["proxy_keys"][target_index] = updated.model_dump(mode="json")
+        self._save()
+        return updated
+
     def list_proxy_keys(self, account_id: str | None = None) -> list[ProxyKeyRecord]:
         records = self._data["proxy_keys"]
         if account_id is not None:

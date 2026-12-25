@@ -65,8 +65,18 @@ test:
   <<: *install
   script:
     - python -m pytest --junitxml=test-results.xml
+    - >-
+      python scripts/requirement_traceability.py
+      --junit test-results.xml
+      --output requirement-traceability.md
+      --pipeline gitlab
+      --run-id "$CI_PIPELINE_ID-$CI_JOB_ID"
+      --commit "$CI_COMMIT_SHA"
   artifacts:
     when: always
+    paths:
+      - test-results.xml
+      - requirement-traceability.md
     reports:
       junit: test-results.xml
     expire_in: 30 days
@@ -79,8 +89,7 @@ build:
     - bash build.sh
   artifacts:
     paths:
-      # Task #0027: pure-Python wheel roxyllm-<ver>-py3-none-any.whl -
-      # one artefact for every architecture / OS with Python >= 3.11.
+      # Task #0027/#0056: pure-Python wheel plus source distribution in dist/.
       - dist/
     expire_in: 30 days
 

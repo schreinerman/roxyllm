@@ -48,3 +48,35 @@ def test_wheel_version_matches_runtime_version() -> None:
     # Task #0027: the wheel filename / `roxyllm proxy --version` and the
     # runtime must never drift apart.
     assert _pyproject()["project"]["version"] == roxyllm.__version__
+
+
+def test_pep639_metadata_supports_a_future_pypi_release() -> None:
+    # Task #0056: modern license metadata and the build requirement must stay
+    # compatible with setuptools' PEP 639 implementation.
+    project = _pyproject()
+    assert project["project"]["license"] == "Apache-2.0"
+    assert project["project"]["license-files"] == ["LICENSE"]
+    assert project["project"]["authors"] == [
+        {"name": "Manuel Schreiner", "email": "info@io-expert.com"}
+    ]
+    assert project["project"]["urls"]["Repository"].startswith("https://")
+    assert any(
+        requirement.startswith("setuptools>=77")
+        for requirement in project["build-system"]["requires"]
+    )
+
+
+def test_opencode_skills_are_included_in_distributions() -> None:
+    # Task #0072: pip and wheel installs must carry the skill sources too.
+    package_data = _pyproject()["tool"]["setuptools"]["package-data"]["roxyllm"]
+    assert "opencode/skills/*/SKILL.md" in package_data
+    manifest = (PYPROJECT_PATH.parent / "MANIFEST.in").read_text(encoding="utf-8")
+    assert "recursive-include src/roxyllm/opencode/skills *.md" in manifest
+
+
+def test_source_distribution_manifest_includes_required_files() -> None:
+    # Task #0056: the sdist must carry the readme, license and Web UI asset.
+    manifest = (PYPROJECT_PATH.parent / "MANIFEST.in").read_text(encoding="utf-8")
+    assert "include README.md" in manifest
+    assert "include LICENSE" in manifest
+    assert "recursive-include src/roxyllm/proxy/webui *.html" in manifest

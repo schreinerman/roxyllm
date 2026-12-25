@@ -3,6 +3,7 @@
 > Task #0039 (2026-12-16). Aligned with ISO/IEC 29147 and ISO/IEC 30111
 > and with the EU CRA (Regulation (EU) 2024/2847, Art. 13) handling of
 > vulnerabilities; see BeST `sbom-cvd-secure-update.md` §2.
+> Task #0064 refresh (2026-12-25) records local 0.3.0 verification.
 >
 > **This CVD policy is the MANUFACTURER's policy for the RoxyLLM product
 > and is valid for RoxyLLM only.** It does not cover deployments,
@@ -11,6 +12,9 @@
 > (RFC 9116) is supplied at the deployed endpoint — RoxyLLM serves it at
 > `/.well-known/security.txt` from operator-supplied configuration
 > (see "security.txt for deployments" below, Task #0040).
+>
+> Public publication of this policy and a configured deployment's
+> `security.txt` were not verified in Task #0064.
 
 ## Reporting a vulnerability
 
@@ -85,15 +89,35 @@ RoxyLLM product itself remains this document (info@io-expert.com).
 
 ## Supported versions
 
-The latest released wheel (currently 0.2.x, `project/dist/`) and the
-current `main` branch. Older versions are not actively maintained;
-upgrade to a supported version first.
+The local source package and the standalone clone's local `v0.3.0` tag
+are version 0.3.0. Task #0057 has not defined the exact intended release
+commit; the remote tag is absent and no publication occurred. Before
+release, the owner must confirm the supported versions and publish this
+policy if intended. Older versions are not actively maintained; upgrade
+to a supported version first.
 
 ## Vulnerability handling workflow
 
-1. Report received → acknowledged → triaged (reproduce on `main`).
-2. Risk scored (CVSS v3.1) and entered in `doc/security/risk-register.md`.
+1. Report received → acknowledged → triaged. Reproduce on the intended
+   release commit after Task #0057 defines it; until then, identify the
+   local source or local tag explicitly.
+2. Triage and reproduce before assigning a CVSS v3.1 score and entering
+   the risk in `doc/security/risk-register.md`. Static-review candidates
+   remain unscored until that triage.
 3. Fix developed test-first (HARD-005: every fix gets a regression
    test) and verified by the full pipeline (secrets, SAST, SCA, tests).
+   Hosted pipeline results for the exact release commit remain open.
 4. Release with a note in the changelog; SBOM regenerated
    (`doc/security/sbom.json`) on any dependency change.
+
+## Task #0064 local verification status (2026-12-25)
+
+- Source tree: 406 tests passed; local `v0.3.0` tag: 401 tests passed.
+- Ruff passed on both trees; pip-audit 2.10.1 reported no known
+  vulnerabilities; Semgrep 1.189.0 reported 207 rules on 44 files with
+  0 findings; Trivy 0.77.0 reference-SBOM scans reported 0 vulnerabilities.
+- These are local checks only. They do not prove exact intended-release
+  verification, hosted GitHub/GitLab/Azure pipeline health, DAST/pentest
+  coverage, compose builds, or exploit absence.
+- Seven static-review observations (S-001 through S-007) remain unscored
+  and require owner triage. No fixes were implemented in Task #0064.

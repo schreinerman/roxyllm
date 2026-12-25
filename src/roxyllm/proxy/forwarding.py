@@ -110,6 +110,8 @@ class ForwardedResponse:
     status_code: int
     body: bytes
     content_type: str
+    #: Canonical resolved model reference used for status activity (Task #0069).
+    model_ref: str
 
 
 def redact_credential(body: bytes, credential: str | None) -> bytes:
@@ -236,6 +238,7 @@ class RequestForwarder:
                 status_code=response.status_code,
                 body=redact_credential(response.content, credential),
                 content_type=response.headers.get("content-type", "application/json"),
+                model_ref=model_ref,
             )
         finally:
             # Per-request clients (injected ones and bridge relay clients)

@@ -1,0 +1,5 @@
+# Task #0056: include the files needed by a PyPI source distribution.
+include README.md
+include LICENSE
+recursive-include src/roxyllm/proxy/webui *.html
+recursive-include src/roxyllm/opencode/skills *.md

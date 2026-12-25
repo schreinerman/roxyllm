@@ -2,6 +2,9 @@
 # Installed by install.sh; used by the CI pipelines (lint, test, security).
 -r requirements.txt
 
+# Distribution builds (source distribution + wheel, Task #0056)
+build==1.6.1
+
 # Lint / format
 ruff==0.17.7
 

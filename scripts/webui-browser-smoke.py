@@ -6,7 +6,7 @@ flow against a freshly started proxy:
 
     login -> register provider -> scan models -> set parameters
           -> create account + selection -> create key (one-time display)
-          -> download openconfig.json
+          -> download openconfig.json -> set/replace/remove provider credential
 
 and saves one screenshot per step into the output folder (task log folder
 for Task #0012: project/agent-memory/tasks/logs/0012/).
@@ -28,7 +28,7 @@ Usage:
 
 Exit code 0 = all steps passed, 1 = a step failed, 2 = prerequisites
 missing (playwright or browser). Screenshots are PNG files named
-01-login.png ... 07-openconfig.png.
+01-login.png ... 10-credential-removed.png. Credential inputs stay masked.
 """
 
 from __future__ import annotations
@@ -52,6 +52,7 @@ PROJECT_DIR = REPO_ROOT / "project"
 DEFAULT_OUTDIR = PROJECT_DIR / "tmp" / "webui-smoke"
 
 STUB_MODELS = [{"name": "smoke-meta"}, {"name": "smoke-plain"}]
+STUB_AUTHORIZATIONS: list[str | None] = []
 
 
 # --- Stub provider (Ollama-style) ------------------------------------------------
@@ -69,12 +70,14 @@ class _StubHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self) -> None:  # noqa: N802 (http.server API)
+        STUB_AUTHORIZATIONS.append(self.headers.get("Authorization"))
         if self.path.split("?")[0] == "/api/tags":
             self._send({"models": STUB_MODELS})
         else:
             self._send({})
 
     def do_POST(self) -> None:  # noqa: N802 (http.server API)
+        STUB_AUTHORIZATIONS.append(self.headers.get("Authorization"))
         length = int(self.headers.get("Content-Length") or 0)
         raw = self.rfile.read(length) if length else b"{}"
         try:
@@ -137,6 +140,8 @@ def start_proxy(port: int, token: str, data_dir: Path) -> subprocess.Popen:
             "127.0.0.1",
             "--port",
             str(port),
+            "--web-port",
+            str(port),
         ],
         env=env,
         stdout=subprocess.PIPE,
@@ -190,6 +195,25 @@ def run_smoke(base_url: str, token: str, outdir: Path, browser: str) -> None:
         steps.append(name)
         print(f"  screenshot: {path}")
 
+    def open_group(page, selector: str):
+        """Task #0067: prove closed default, then open and close once."""
+        group = page.locator(selector).first
+        assert not group.evaluate("el => el.open"), f"group starts open: {selector}"
+        group.locator("summary").click()
+        assert group.evaluate("el => el.open"), f"group did not open: {selector}"
+        group.locator("summary").click()
+        assert not group.evaluate("el => el.open"), f"group did not close: {selector}"
+        group.locator("summary").click()
+        assert group.evaluate("el => el.open"), f"group did not reopen: {selector}"
+        return group
+
+    def ensure_open(page, selector: str):
+        group = page.locator(selector).first
+        if not group.evaluate("el => el.open"):
+            group.locator("summary").click()
+        assert group.evaluate("el => el.open"), f"group did not open: {selector}"
+        return group
+
     with sync_playwright() as playwright:
         chromium_type = playwright.chromium
         try:
@@ -200,6 +224,12 @@ def run_smoke(base_url: str, token: str, outdir: Path, browser: str) -> None:
         context = browser_obj.new_context(viewport={"width": 1280, "height": 900})
         page = context.new_page()
         page.set_default_timeout(15000)
+        browser_errors = []
+        page.on("pageerror", lambda exc: browser_errors.append(str(exc)))
+        page.on(
+            "console",
+            lambda msg: browser_errors.append(msg.text) if msg.type == "error" else None,
+        )
 
         try:
             # 0. The UI is served by the proxy itself.
@@ -225,6 +255,7 @@ def run_smoke(base_url: str, token: str, outdir: Path, browser: str) -> None:
                 "Smoke Provider"
             )
             shot(page, "02-provider-registered.png")
+            open_group(page, "#provider-list .entity-group")
 
             # 3. Scan the models.
             page.click("#provider-list [data-act=scan]")
@@ -248,7 +279,7 @@ def run_smoke(base_url: str, token: str, outdir: Path, browser: str) -> None:
             page.fill("#a-name", "smoke-account")
             page.click("#account-form button[type=submit]")
             expect(page.locator("#status")).to_have_text("account created")
-            card = page.locator("#account-list .card").first
+            card = open_group(page, "#account-list .entity-group")
             card.locator(".sel-provider").first.check()
             card.locator(".sel-model").nth(0).check()
             card.locator(".sel-model").nth(1).check()
@@ -266,6 +297,10 @@ def run_smoke(base_url: str, token: str, outdir: Path, browser: str) -> None:
             expect(panel).to_contain_text("delivered EXACTLY ONCE")
             api_key = panel.locator("input").input_value()
             assert api_key and len(api_key) > 10, "one-time key not displayed"
+            # Keep throwaway credentials out of the visual evidence.
+            panel.locator("input").evaluate("el => { el.type = 'password'; }")
+            page.locator("#oc-key").evaluate("el => { el.type = 'password'; }")
+            open_group(page, "#key-list .entity-group")
             shot(page, "06-key-created.png")
 
             # 7. Download openconfig.json with the just-created key.
@@ -274,13 +309,57 @@ def run_smoke(base_url: str, token: str, outdir: Path, browser: str) -> None:
                 page.click("#oc-form button[type=submit]")
             download = download_info.value
             assert download.suggested_filename == "openconfig.json"
-            target = outdir / "openconfig.json"
-            download.save_as(str(target))
-            document = json.loads(target.read_text(encoding="utf-8"))
+            downloaded = Path(download.path())
+            document = json.loads(downloaded.read_text(encoding="utf-8"))
             assert document["$schema"] == "https://opencode.ai/config.json"
             assert document["provider"], "openconfig.json has no provider block"
             expect(page.locator("#oc-status")).to_contain_text("downloaded")
             shot(page, "07-openconfig-downloaded.png")
+
+            # 8. Set a credential on the already registered provider.
+            provider_group = ensure_open(page, "#provider-list .entity-group")
+            credential_input = provider_group.locator(".credential-input")
+            credential_input.fill("first-smoke-credential-0068")
+            provider_group.locator("[data-act=save-credential]").click()
+            expect(page.locator("#status")).to_have_text(
+                "credential saved for Smoke Provider"
+            )
+            expect(provider_group).to_contain_text("credential set")
+            expect(provider_group.locator(".credential-input")).to_have_value("")
+            expect(provider_group.locator("[data-act=remove-credential]")).to_be_enabled()
+            shot(page, "08-credential-set.png")
+
+            # 9. Replace it and prove the replacement is used upstream.
+            credential_input = provider_group.locator(".credential-input")
+            credential_input.fill("replacement-smoke-credential-0068")
+            provider_group.locator("[data-act=save-credential]").click()
+            expect(page.locator("#status")).to_have_text(
+                "credential saved for Smoke Provider"
+            )
+            expect(provider_group.locator(".credential-input")).to_have_value("")
+            shot(page, "09-credential-replaced.png")
+            provider_group.locator("[data-act=scan]").click()
+            expect(page.locator("#status")).to_have_text(
+                "scan: 2 model(s) for Smoke Provider"
+            )
+            assert STUB_AUTHORIZATIONS, "stub provider saw no requests"
+            assert STUB_AUTHORIZATIONS[-1] == (
+                "Bearer replacement-smoke-credential-0068"
+            )
+
+            # 10. Remove only the credential; provider and models stay.
+            page.once("dialog", lambda dialog: dialog.accept())
+            provider_group.locator("[data-act=remove-credential]").click()
+            expect(page.locator("#status")).to_have_text(
+                "credential removed for Smoke Provider"
+            )
+            expect(provider_group).to_contain_text("no credential")
+            expect(provider_group).to_contain_text("smoke-meta")
+            expect(provider_group).to_contain_text("smoke-plain")
+            expect(page.locator("#provider-list .card")).to_have_count(1)
+            expect(provider_group.locator("[data-act=remove-credential]")).to_be_disabled()
+            shot(page, "10-credential-removed.png")
+            assert not browser_errors, f"browser errors: {browser_errors}"
         finally:
             context.close()
             browser_obj.close()
@@ -313,6 +392,7 @@ def main() -> int:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
 
+    STUB_AUTHORIZATIONS.clear()
     data_dir = PROJECT_DIR / "tmp" / "webui-smoke-data"
     if data_dir.exists():
         shutil.rmtree(data_dir)

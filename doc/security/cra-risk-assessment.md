@@ -1,87 +1,76 @@
-# CRA Risk Assessment — RoxyLLM
+# CRA Risk Assessment - RoxyLLM
 
-> Task #0040 (2026-12-16), per EU CRA Art. 13(3) and BeST
-> `cyber-resilience-act.md` §6/§10 (Annex VII section 3). Governance:
-> P-003 (secure by design). Keep current throughout the support period —
-> re-run on every architecture change (P-003 step 5) and at least
-> annually.
+> Task #0064 refresh (2026-12-25), per EU CRA Art. 13(3) and BeST `cyber-resilience-act.md` sections 6 and 10. Governance: P-003 (secure by design).
+> Companion documents: `threat-model.md`, `risk-register.md`, `annex1-justification.md`, and `cra-compliance-check.md`.
 >
-> Companion documents: `threat-model.md` (STRIDE), `risk-register.md`
-> (CVSS entries), `annex1-justification.md` (requirement-by-requirement
-> evidence), `cra-compliance-check.md` (the compliance report).
+> This is a technical risk-assessment draft, not a legal compliance determination or a release approval.
 
 ## 1. Product and intended use
 
-RoxyLLM is a self-hosted reverse proxy in front of heterogeneous LLM
-providers (oMLX, ollama, mtplx, vmlx, llama.cpp, lm-studio, vLLM, plus
-local providers reached through an outbound WebSocket bridge). Clients
-authenticate with proxy keys mapped to accounts; the proxy forwards
-requests with the registered provider credentials and exports ready-to-use
-`openconfig.json` client configurations. Operators configure it through a
-Web UI / management API / CLI.
+RoxyLLM is a self-hosted reverse proxy in front of heterogeneous LLM providers (oMLX, ollama, mtplx, vmlx, llama.cpp, lm-studio, vLLM, and local providers reached through an outbound WebSocket bridge). Clients authenticate with proxy keys mapped to accounts; the proxy forwards requests with registered provider credentials and exports `openconfig.json` client configurations. Operators configure it through a Web UI, management API, or CLI.
 
-- **Deployment model**: self-hosted, single process, optionally two ports
-  (proxy surface + web interface); local Python (wheel), Docker Compose
-  stack, or from source. No cloud back-end operated by the manufacturer.
-- **Users**: technically skilled operators (B2B/professional) and their
-  API clients.
-- **Trust model**: single-tenant; the operator is the trust root
-  (risk R-007). No end-user personal data is processed by the product
-  itself (prompts pass through to the chosen provider).
+- **Deployment model**: self-hosted, single process, optionally two ports (proxy surface and web interface); local Python, Docker Compose configuration, or source. No manufacturer-operated cloud back-end.
+- **Users**: technically skilled operators (B2B/professional) and their API clients.
+- **Trust model**: single-tenant; the operator is the trust root (existing risk R-007). Prompts pass through to the chosen provider, and activity fingerprints are derived from request metadata; owner privacy review remains required.
 
 ## 2. Scope definition
 
 | Field | Value |
-|---|---|
+|-------|-------|
 | Product | RoxyLLM (distribution name `roxyllm`, wheel `roxyllm-<version>-py3-none-any.whl`, Docker image `llmproxy:<tag>`) |
-| Version | 0.2.x (see `roxyllm.__version__` / wheel name) |
+| Version | **0.3.0 local source and local `v0.3.0` tag**; exact intended release commit is pending Task #0057 |
 | Manufacturer | Manuel Schreiner (io-expert), info@io-expert.com |
-| Market | EU market placement as open source (Apache-2.0); CRA treated as applicable (conservative — see `cra-compliance-check.md` scope section) |
-| Product class | Default (unlisted in Annex III) |
-| Conformity assessment | Module A (self-assessment) |
-| Support period | **5 years** from first market placement (CRA minimum, BeST §5). Expected lifetime of a self-hosted internal tool ≥ 5 years; security updates remain available for at least the support period (see `secure-update-policy.md`). |
+| Market | EU market placement as open source (Apache-2.0); CRA is conservatively treated as applicable for this draft |
+| Product class | Default (unlisted in Annex III), subject to owner/legal confirmation |
+| Conformity assessment | Module A (self-assessment), subject to owner/legal confirmation |
+| Support period | **5 years** from first market placement (CRA minimum); no market-placement date is asserted here |
 
-## 3. Risk summary
+## 3. Fresh local evidence
 
-Full entries with CVSS v3.1 scores: `risk-register.md`.
+| Evidence | Source tree | Local `v0.3.0` tag | Limit |
+|----------|-------------|--------------------|-------|
+| pytest | 406 passed, 1 existing warning | 401 passed, 1 existing warning | Local tests only |
+| Ruff | All checks passed | All checks passed | Lint only |
+| pip-audit 2.10.1 | No known vulnerabilities found | No known vulnerabilities found | No hash-verification claim |
+| Semgrep 1.189.0 | 207 rules on 44 files, 0 findings | 207 rules on 44 files, 0 findings | Tracked files only |
+| Trivy 0.77.0 reference SBOM | 0 vulnerabilities in the Trivy-generated 6-component SBOM scan | 0 vulnerabilities in the corresponding tag SBOM scan | Not a full container or hosted-pipeline scan |
+| Trivy filesystem/config | 27 filesystem successes and 20 config successes; 0 failures | Same result | No DAST, image build, or secret-scan claim beyond the JSON reports |
+| pip-audit SBOM | 51 components, CycloneDX 1.4 | 49 components, CycloneDX 1.4 | Trivy reports have no `Results`; not clean-scan proof |
+
+Raw evidence: `/workspace/project/agent-memory/tasks/logs/0064/`.
+
+## 4. Risk summary
+
+The existing CVSS-scored register contains R-001 through R-010. Its previous distribution is retained without re-scoring in this task:
 
 | Severity | Count | IDs |
 |----------|------:|-----|
-| Critical | 0 | — |
-| High | 0 | — |
-| Medium | 4 | R-002 (DoS, accepted), R-004 (XSS/sessionStorage, mitigated), R-006 (no persistent audit log, accepted), R-009 (provider credential echo, mitigated) |
+| Critical | 0 | - |
+| High | 0 | - |
+| Medium | 4 | R-002, R-004, R-006, R-009 |
 | Low | 5 | R-001, R-003, R-005, R-007, R-010 |
 
-No Critical/High risk is open; nothing blocks Module A self-assessment.
-The pipeline SCA gate (trivy/pip-audit, fail on high+) is the automatic
-re-assessment trigger for dependency CVEs.
+Seven additional static-review observations, S-001 through S-007, are recorded in `risk-register.md` and `/workspace/project/agent-memory/tasks/logs/0064/static-review.md`. They are **unscored and not exploit-verified** and require owner triage. They are not included in the distribution above.
 
-## 4. Annex I mapping
+No new exploit-verified Critical or High finding was established by this local scan set. That statement is not a release approval: exact-release scope, hosted pipelines, DAST/pentest, compose builds, artifact signing, and the unsigned DoC remain open.
 
-Requirement-by-requirement status with evidence: `annex1-justification.md`.
-Summary: 14 of 16 Annex I points compliant; 2 partial with documented
-justification (automatic update capability — operator-driven updates for
-a self-hosted server product; public disclosure — informal until the CVE
-path is assigned, action #3 in `cra-compliance-check.md`); DoS resilience
-and persistent audit logging are accepted, documented limitations
-(MISSION non-goals / YAGNI), with operator mitigations.
+## 5. Annex I mapping
 
-## 5. Vulnerability handling process
+Requirement-by-requirement status and evidence are in `annex1-justification.md`. The current assessment uses **Local evidence**, **Partial**, **Accepted gap**, and **Open** rather than claiming blanket compliance. In particular:
 
-1. **Intake**: `cvd-policy.md` (info@io-expert.com) for the product;
-   deployments expose the operator's own contact via
-   `/.well-known/security.txt` (`LLMPROXY_SECURITY_*` environment,
-   Task #0040).
-2. **Triage**: reproduce, CVSS v3.1 score, entry in `risk-register.md`.
-3. **Fix**: test-first (HARD-005), full pipeline (secrets, SAST, SCA,
-   tests) green; Critical/High fixed before the next release.
-4. **Disclose**: release notes + changelog; Art. 14 reporting per the
-   runbook in `cra-compliance-check.md` (24 h / 72 h / 14 d).
-5. **SBOM**: regenerate `sbom.json` on every dependency change
-   (`sbom-policy.md`).
+- SBOM coverage and validation remain partial because the Trivy reference SBOM and pip-audit inventory serve different purposes and Trivy reports no `Results` for the pip-audit-generated SBOMs.
+- Documentation routes were an attack-surface gap in the Task #0064 baseline. Task #0066 disables `/openapi.json`, `/docs`, `/docs/oauth2-redirect`, and `/redoc` in both app factories; the earlier gap is closed, while the other risks and release checks remain open.
+- DAST/pentest, hosted pipeline verification, compose builds, artifact signing, and the DoC remain open.
+- Existing accepted risks for rate limiting and persistent audit logging remain documented; this run did not newly accept them.
 
-## 6. Review triggers
+## 6. Vulnerability handling process
 
-Re-assess on: architecture change, new credential class, exposure beyond
-the LAN, multi-operator support, monetisation of the product (loses the
-FOSS exemption), or any new CVE affecting a pinned dependency.
+1. **Intake**: `cvd-policy.md` defines the product contact. Deployments may expose an operator contact through `/.well-known/security.txt`; public deployment configuration was not verified.
+2. **Triage**: reproduce in an authorized environment before assigning a CVSS v3.1 score. Static-review candidates remain unscored until triage.
+3. **Fix**: use test-first changes and rerun the relevant local and hosted verification. No fix was implemented in Task #0064.
+4. **Disclose**: update release notes and the risk register; follow the Art. 14 runbook when applicable.
+5. **SBOM**: regenerate and validate the appropriate SBOM representation on every dependency change; do not treat an empty Trivy result for a pip-audit-generated SBOM as a clean scan.
+
+## 7. Review triggers
+
+Re-assess on: architecture change, new credential class, exposure beyond the LAN, multi-operator support, monetisation, a new CVE affecting a pinned dependency, completion of Task #0057 release-scope decisions, or owner triage of S-001 through S-007.

@@ -3,9 +3,9 @@
   "Trivy": {
     "Version": "0.77.0"
   },
-  "ReportID": "01a27ee6-a9d1-7044-8db6-c9440c85de9e",
-  "CreatedAt": "2026-12-16T12:49:35.697018455Z",
-  "ArtifactName": "project/doc/security/sbom.json",
+  "ReportID": "01a2acdb-2eb8-716e-b0be-69e0283db115",
+  "CreatedAt": "2026-12-25T10:59:35.224094475Z",
+  "ArtifactName": "/workspace/project/doc/security/sbom.json",
   "ArtifactType": "cyclonedx",
   "Results": [
     {
@@ -18,8 +18,8 @@
           "Name": "fastapi",
           "Identifier": {
             "PURL": "pkg:pypi/fastapi@0.168.0",
-            "UID": "bf612eea4049ca80",
-            "BOMRef": "571bf480-84dc-4fad-a11c-9c3d762bc381"
+            "UID": "e08d28db57ee7ff2",
+            "BOMRef": "pkg:pypi/fastapi@0.168.0"
           },
           "Version": "0.168.0"
         },
@@ -28,8 +28,8 @@
           "Name": "httpx",
           "Identifier": {
             "PURL": "pkg:pypi/httpx@0.29.0",
-            "UID": "e8d7e3a289f308fd",
-            "BOMRef": "d3beac2a-55f9-4ff9-a4fb-18d383f0994d"
+            "UID": "f7b45c81e026e664",
+            "BOMRef": "pkg:pypi/httpx@0.29.0"
           },
           "Version": "0.29.0",
           "Licenses": [
@@ -41,8 +41,8 @@
           "Name": "pydantic",
           "Identifier": {
             "PURL": "pkg:pypi/pydantic@2.14.4",
-            "UID": "d83a1a7fc55ae98a",
-            "BOMRef": "1e403c35-d580-454e-8ba1-18fe57d7d8ff"
+            "UID": "b34c8173edb91244",
+            "BOMRef": "pkg:pypi/pydantic@2.14.4"
           },
           "Version": "2.14.4",
           "Licenses": [
@@ -54,210 +54,18 @@
           "Name": "uvicorn",
           "Identifier": {
             "PURL": "pkg:pypi/uvicorn@0.56.0",
-            "UID": "bed4daee97b3e160",
-            "BOMRef": "c37062c3-f30e-45ec-ab73-87d666de5d09"
+            "UID": "d7b2db5743d7dea2",
+            "BOMRef": "pkg:pypi/uvicorn@0.56.0"
           },
-          "Version": "0.56.0",
-          "Licenses": [
-            "BSD-3-Clause"
-          ]
+          "Version": "0.56.0"
         },
         {
           "ID": "websockets@17.4",
           "Name": "websockets",
           "Identifier": {
             "PURL": "pkg:pypi/websockets@17.4",
-            "UID": "3fec2afcc5c2dac8",
-            "BOMRef": "0a83e5ad-752e-452e-91ad-5a5b918ce85f"
-          },
-          "Version": "17.4"
-        }
-      ]
-    },
-    {
-      "Target": "tmp/llm-proxy-repo/requirements.txt",
-      "Class": "lang-pkgs",
-      "Type": "pip",
-      "Packages": [
-        {
-          "ID": "fastapi@0.168.0",
-          "Name": "fastapi",
-          "Identifier": {
-            "PURL": "pkg:pypi/fastapi@0.168.0",
-            "UID": "94172a626a0218f9",
-            "BOMRef": "0d942476-3473-43b4-91a6-9607152fe0b6"
-          },
-          "Version": "0.168.0"
-        },
-        {
-          "ID": "httpx@0.29.0",
-          "Name": "httpx",
-          "Identifier": {
-            "PURL": "pkg:pypi/httpx@0.29.0",
-            "UID": "875af3e5d4ecee75",
-            "BOMRef": "74541fa6-33af-4cee-a495-0cfb791f87d5"
-          },
-          "Version": "0.29.0",
-          "Licenses": [
-            "BSD-3-Clause"
-          ]
-        },
-        {
-          "ID": "pydantic@2.14.4",
-          "Name": "pydantic",
-          "Identifier": {
-            "PURL": "pkg:pypi/pydantic@2.14.4",
-            "UID": "3e6eca359a91fa6f",
-            "BOMRef": "b3f12d7d-627f-405f-b210-c0ff7bc62295"
-          },
-          "Version": "2.14.4",
-          "Licenses": [
-            "MIT"
-          ]
-        },
-        {
-          "ID": "uvicorn@0.56.0",
-          "Name": "uvicorn",
-          "Identifier": {
-            "PURL": "pkg:pypi/uvicorn@0.56.0",
-            "UID": "b0a8817ff4cf131e",
-            "BOMRef": "7c8a995f-d085-4c93-995b-23a7535c104d"
-          },
-          "Version": "0.56.0",
-          "Licenses": [
-            "BSD-3-Clause"
-          ]
-        },
-        {
-          "ID": "websockets@17.4",
-          "Name": "websockets",
-          "Identifier": {
-            "PURL": "pkg:pypi/websockets@17.4",
-            "UID": "bedd4d88c22e59ed",
-            "BOMRef": "a1423c88-ea12-4c18-9708-a42a256ff752"
-          },
-          "Version": "17.4"
-        }
-      ]
-    },
-    {
-      "Target": "tmp/mainu-update-backup-20261216-124643/MAInu/dependencies/requirements.txt",
-      "Class": "lang-pkgs",
-      "Type": "pip",
-      "Packages": [
-        {
-          "ID": "cairosvg@2.9.1",
-          "Name": "cairosvg",
-          "Identifier": {
-            "PURL": "pkg:pypi/cairosvg@2.9.1",
-            "UID": "cf713ea1ac24c9a9",
-            "BOMRef": "pkg:pypi/cairosvg@2.9.1"
-          },
-          "Version": "2.9.1"
-        },
-        {
-          "ID": "playwright@1.66.0",
-          "Name": "playwright",
-          "Identifier": {
-            "PURL": "pkg:pypi/playwright@1.66.0",
-            "UID": "cf93c6a05d8efa2d",
-            "BOMRef": "pkg:pypi/playwright@1.66.0"
-          },
-          "Version": "1.66.0"
-        },
-        {
-          "ID": "pypdf@7.4.0",
-          "Name": "pypdf",
-          "Identifier": {
-            "PURL": "pkg:pypi/pypdf@7.4.0",
-            "UID": "7753234feb4b9988",
-            "BOMRef": "pkg:pypi/pypdf@7.4.0"
-          },
-          "Version": "7.4.0"
-        },
-        {
-          "ID": "weasyprint@70.0",
-          "Name": "weasyprint",
-          "Identifier": {
-            "PURL": "pkg:pypi/weasyprint@70.0",
-            "UID": "676e782bd33b749b",
-            "BOMRef": "pkg:pypi/weasyprint@70.0"
-          },
-          "Version": "70.0"
-        },
-        {
-          "ID": "yamllint@1.38.0",
-          "Name": "yamllint",
-          "Identifier": {
-            "PURL": "pkg:pypi/yamllint@1.38.0",
-            "UID": "871c06f577569ac1",
-            "BOMRef": "pkg:pypi/yamllint@1.38.0"
-          },
-          "Version": "1.38.0"
-        }
-      ]
-    },
-    {
-      "Target": "tmp/t18/remote/requirements.txt",
-      "Class": "lang-pkgs",
-      "Type": "pip",
-      "Packages": [
-        {
-          "ID": "fastapi@0.168.0",
-          "Name": "fastapi",
-          "Identifier": {
-            "PURL": "pkg:pypi/fastapi@0.168.0",
-            "UID": "9321e21593ee7480",
-            "BOMRef": "b16129d0-159e-4250-ba45-1d158dfa8eee"
-          },
-          "Version": "0.168.0"
-        },
-        {
-          "ID": "httpx@0.29.0",
-          "Name": "httpx",
-          "Identifier": {
-            "PURL": "pkg:pypi/httpx@0.29.0",
-            "UID": "b8901ed6175ce020",
-            "BOMRef": "8fd34ef5-dd75-481b-9aec-cebd4710b804"
-          },
-          "Version": "0.29.0",
-          "Licenses": [
-            "BSD-3-Clause"
-          ]
-        },
-        {
-          "ID": "pydantic@2.14.4",
-          "Name": "pydantic",
-          "Identifier": {
-            "PURL": "pkg:pypi/pydantic@2.14.4",
-            "UID": "5ce7d2121fd4e667",
-            "BOMRef": "33454af0-6885-4339-b75a-e66d9624222a"
-          },
-          "Version": "2.14.4",
-          "Licenses": [
-            "MIT"
-          ]
-        },
-        {
-          "ID": "uvicorn@0.56.0",
-          "Name": "uvicorn",
-          "Identifier": {
-            "PURL": "pkg:pypi/uvicorn@0.56.0",
-            "UID": "9642d4a7fc25523c",
-            "BOMRef": "d9803986-a3f9-4c57-a19f-8097edada878"
-          },
-          "Version": "0.56.0",
-          "Licenses": [
-            "BSD-3-Clause"
-          ]
-        },
-        {
-          "ID": "websockets@17.4",
-          "Name": "websockets",
-          "Identifier": {
-            "PURL": "pkg:pypi/websockets@17.4",
-            "UID": "78183d400e6bd5e1",
-            "BOMRef": "995048da-1f76-4ecb-88ad-ec2e6bb4034c"
+            "UID": "d275b3f136d49e1a",
+            "BOMRef": "pkg:pypi/websockets@17.4"
           },
           "Version": "17.4"
         }

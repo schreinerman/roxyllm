@@ -18,7 +18,10 @@ behind NAT see [bridge.md](bridge.md).
 
 ## 2 Install
 
-### Option A: from source
+Choose one route. The source route is for development; pip and pipx are for
+using the installed CLI.
+
+### Option A: from source (development)
 
 ```bash
 git clone https://github.com/schreinerman/roxyllm.git
@@ -26,29 +29,53 @@ cd llm-proxy
 bash install.sh
 ```
 
-`install.sh` creates `.venv/`, installs all pinned dependencies
-(`requirements.txt`, `requirements-dev.txt` - the only supported
-installation path) and installs the package editable.
+`install.sh` creates `.venv/`, installs the pinned development dependencies
+and installs the package editable. This is the MAInu development install
+path.
 
-### Option B: prebuilt wheel
+### Option B: pip in a virtual environment
+
+```bash
+# macOS / Linux
+python3 -m venv .venv && source .venv/bin/activate
+
+# Windows (PowerShell / cmd)
+py -m venv .venv && .venv\Scripts\activate
+
+# Current source route:
+python -m pip install "git+https://github.com/schreinerman/roxyllm.git"
+```
+
+After a future PyPI release, use `python -m pip install roxyllm` instead.
+The PyPI command is not needed before that release.
+
+### Option C: pipx (isolated CLI)
+
+With `pipx` installed, no virtual-environment activation or `sudo` is needed:
+
+```bash
+# Current source route (pipx also accepts local paths and wheels):
+pipx install "git+https://github.com/schreinerman/roxyllm.git"
+
+# After a future PyPI release:
+# pipx install roxyllm
+```
+
+### Option D: prebuilt wheel
 
 Every pipeline build produces `dist/roxyllm-<version>-py3-none-any.whl`
 (pure Python - one file for every architecture/OS with Python >= 3.11).
 
 ```bash
-# macOS / Linux
-python3 -m venv .venv && source .venv/bin/activate
-pip install roxyllm-0.2.0-py3-none-any.whl
-
-# Windows (PowerShell / cmd)
-py -m venv .venv && .venv\Scripts\activate
-pip install roxyllm-0.2.0-py3-none-any.whl
+python -m pip install roxyllm-0.3.0-py3-none-any.whl
 ```
 
-Verify:
+Verify the installed CLI (the command is the same for pip, pipx and wheel):
 
 ```bash
-roxyllm proxy --version      # -> roxyllm 0.2.0
+roxyllm proxy --version      # -> roxyllm 0.3.0
+roxyllm proxy --help
+roxyllm bridge --help
 ```
 
 ## 3 Configure a Provider
@@ -90,10 +117,21 @@ revoke it and create a new one (`roxyllm proxy key revoke <key_id>`).
 ## 5 Start the Server
 
 ```bash
+# Default: proxy on 127.0.0.1:8000, Web UI on 127.0.0.1:80
+roxyllm proxy serve
+
+# Use a non-privileged Web UI port:
 roxyllm proxy serve --port 8000 --web-port 8080
+
+# Shared-port mode (one server, Web UI at /webui):
+roxyllm proxy serve --port 8000 --web-port 8000
+
+# Or choose different bind addresses:
+roxyllm proxy serve --host 0.0.0.0 --port 8000 --web-host 0.0.0.0 --web-port 8080
 ```
 
-- Proxy (client endpoints) on `127.0.0.1:8000`, Web UI on `127.0.0.1:8080`.
+- Proxy (client endpoints) on `127.0.0.1:8000`, Web UI on `127.0.0.1:8080` in
+  the second example.
 - Defaults: proxy port `8000`, Web UI port `80` (binding port 80 needs
   root/admin rights - use `--web-port 8080` otherwise). Both ports can be
   assigned in an environment file instead of the command line:

@@ -60,6 +60,9 @@
   table { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 8px; }
   th, td { text-align: left; padding: 7px 9px; border-bottom: 1px solid var(--border);
            vertical-align: top; }
+  td.mono { overflow-wrap: anywhere; }
+  .model-area, #active-model-table, #client-table { max-width: 100%; overflow-x: auto; }
+  #active-model-table th, #active-model-table td { padding-left: 6px; padding-right: 6px; }
   th { color: var(--muted); font-weight: 500; font-size: 13px; }
   td .actions { display: flex; gap: 6px; flex-wrap: wrap; }
   code, .mono { font-family: var(--mono); font-size: 13px; }
@@ -78,6 +81,13 @@
   .card { background: var(--panel2); border: 1px solid var(--border); border-radius: 8px;
           padding: 12px 14px; margin-top: 12px; }
   .card h4 { margin: 0 0 6px; font-size: 14px; }
+  /* Task #0067: native, keyboard-accessible entity groups. */
+  .entity-group { padding: 0; overflow: hidden; }
+  .entity-group > summary { padding: 12px 14px; color: var(--text); }
+  .entity-group > summary::marker { color: var(--accent); }
+  .entity-group .group-body { padding: 0 14px 14px; }
+  .entity-group[open] > summary { border-bottom: 1px solid var(--border); margin-bottom: 10px; }
+  .entity-group .group-heading { font-size: 14px; font-weight: 600; }
   .checks { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 6px 0; }
   .checks label { display: flex; align-items: center; gap: 6px; margin: 0;
                   color: var(--text); font-size: 14px; }
@@ -98,6 +108,8 @@
                background: var(--panel2); border: 1px solid var(--border);
                border-radius: 8px; padding: 10px 12px; margin-top: 8px; }
   .paramform > div { flex: 1 1 150px; }
+  .credential-form { margin-top: 10px; }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
   footer { color: var(--muted); font-size: 12px; text-align: center; padding: 10px; }
   /* Status page (Task #0020): interactive node diagram + client table. */
   #graph-wrap { overflow: auto; border: 1px solid var(--border); border-radius: 8px;
@@ -113,6 +125,8 @@
   #graph .node rect { fill: var(--panel); stroke: var(--border); stroke-width: 1.5; rx: 8; }
   #graph .node.provider rect { stroke: #7a5fc0; }
   #graph .node.model rect { stroke: #2c7fe0; }
+  #graph .node.model.active rect { stroke: var(--ok); stroke-width: 3; }
+  #graph .node.model.active text.sub { fill: var(--ok); }
   #graph .node.account rect { stroke: #3fb96f; }
   #graph .node.key rect { stroke: #d9a13c; }
   #graph .node.sel rect { stroke-width: 3; stroke: var(--accent); }
@@ -130,6 +144,7 @@
                          border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
   .legend .lp::before { background: #7a5fc0; } .legend .lm::before { background: #2c7fe0; }
   .legend .la::before { background: #3fb96f; } .legend .lk::before { background: #d9a13c; }
+  .legend .lactive::before { background: var(--ok); }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -166,7 +181,9 @@
   <section id="providers" hidden>
     <h2>Providers</h2>
     <p class="hint">Register LLM providers, scan their models and set model
-    parameters. Provider credentials are write-only: stored, never shown again.</p>
+    parameters. Provider credentials are write-only: stored, never shown again.
+    Use each provider group to set, replace, or remove a credential.
+    Each provider is a group; all groups start closed.</p>
     <form id="provider-form" class="row">
       <div>
         <label for="p-type">Type</label>
@@ -198,7 +215,7 @@
     show their aliases; when several selected models share a name, pick the
     provider + model that name routes to (Task #0044). The default-model
     drop-down picks the model a client receives as its default from
-    openconfig.json (Task #0051).</p>
+    openconfig.json (Task #0051). Each account is a group and starts closed.</p>
     <form id="account-form" class="row">
       <div>
         <label for="a-name">Account name</label>
@@ -214,7 +231,7 @@
     <h2>Proxy keys</h2>
     <p class="hint">Clients authenticate at the proxy with these keys. A key
     is delivered EXACTLY ONCE at creation - only its hash is stored and it
-    is never shown again.</p>
+    is never shown again. Each key is a group and starts closed.</p>
     <form id="key-form" class="row">
       <div>
         <label for="k-account">Account</label>
@@ -241,7 +258,8 @@
     dial out to the proxy and register its local LLM provider. A token is
     delivered EXACTLY ONCE at creation - only its hash is stored and it is
     never shown again. Connect with <code>roxyllm bridge</code> on the local
-    machine, then scan the bridge provider's models like any other provider.</p>
+    machine, then scan the bridge provider's models like any other provider.
+    Each bridge is a group and starts closed.</p>
     <form id="bridge-form" class="row">
       <div>
         <label for="b-label">Label (optional)</label>
@@ -285,8 +303,14 @@
     <div class="legend">
       <span class="lp">Providers</span><span class="lm">Models</span>
       <span class="la">Accounts</span><span class="lk">Tokens (proxy keys)</span>
+      <span class="lactive">Currently used by clients</span>
       <span>solid = owns / uses &middot; dashed = selection / reachable</span>
     </div>
+    <h3>Models currently used by clients</h3>
+    <p class="hint">Resolved models from forwarded chat completion requests seen
+    within the activity window. Active model nodes are highlighted and labelled
+    with their client count; this table is the text alternative to the diagram.</p>
+    <div id="active-model-table"></div>
     <div id="node-detail" class="card" hidden></div>
     <h3>Token endpoints - connected clients</h3>
     <p class="hint">How many clients are connected to each proxy key
@@ -321,6 +345,7 @@ const state = {
   statusPrev: "",         // JSON of the last snapshot without generated_at
   statusTimer: null,      // auto-refresh interval handle
   graphPos: {},           // node id -> {x, y} (survives re-renders)
+  openGroups: new Set(),  // entity group keys explicitly opened by the operator
   selectedNode: null,     // node id of the highlighted node (or null)
   dragging: false,        // true while a node is dragged (pauses auto re-render)
 };
@@ -328,6 +353,20 @@ const state = {
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g,
   (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+
+/* Task #0067: one native <details> group per provider, account, key or bridge.
+   A new group is closed unless the operator explicitly opened it before. */
+function entityGroup(key) {
+  const group = document.createElement("details");
+  group.className = "card entity-group";
+  group.dataset.group = key;
+  group.open = state.openGroups.has(key);
+  group.addEventListener("toggle", () => {
+    if (group.open) state.openGroups.add(key);
+    else state.openGroups.delete(key);
+  });
+  return group;
+}
 
 function setStatus(msg, kind) {
   const el = $("status");
@@ -372,6 +411,7 @@ function unlock() {
 
 function lock(message) {
   state.token = "";
+  state.openGroups.clear();
   sessionStorage.removeItem(TOKEN_KEY);
   stopStatusPolling();
   $("nav").hidden = true;
@@ -426,19 +466,26 @@ function renderProviders() {
   }
   root.innerHTML = "";
   for (const p of state.providers) {
-    const card = document.createElement("div");
-    card.className = "card";
+    const card = entityGroup("provider:" + p.id);
     const models = state.modelsByProvider[p.id];
     card.innerHTML =
-      "<h4>" + esc(p.name) + " <span class=\"badge\">" + esc(p.type) + "</span> " +
+      "<summary><span class=\"group-heading\">" + esc(p.name) + "</span> " +
+      '<span class="badge">' + esc(p.type) + "</span> " +
       (p.credential_set ? '<span class="badge ok">credential set</span>'
-                        : '<span class="badge warn">no credential</span>') + "</h4>" +
+                        : '<span class="badge warn">no credential</span>') + "</summary>" +
+      '<div class="group-body">' +
       '<div class="muted mono">' + esc(p.base_url) + " &middot; id " + esc(p.id) + "</div>" +
+      '<form class="row credential-form">' +
+      '<div><label>New credential (write-only) ' +
+      '<input class="credential-input" type="password" autocomplete="new-password"></label></div>' +
+      '<button type="submit" class="small" data-act="save-credential">Save credential</button>' +
+      '<button type="button" class="small danger" data-act="remove-credential"' +
+      (p.credential_set ? "" : " disabled") + ">Remove credential</button></form>" +
       '<div class="actions" style="margin-top:8px">' +
       '<button class="small" data-act="scan">Scan models</button>' +
       '<button class="small ghost" data-act="models">Show models</button>' +
       '<button class="small danger" data-act="remove">Unregister</button></div>' +
-      '<div class="model-area"></div>';
+      '<div class="model-area"></div></div>';
     const area = card.querySelector(".model-area");
     card.querySelector('[data-act=scan]').addEventListener("click", async () => {
       try {
@@ -455,6 +502,35 @@ function renderProviders() {
         renderModels(area, p, list.map((m) => ({ model: m, detected_fields: [],
           missing_fields: [], auto_detected: m.auto_detected })));
       } catch (err) { setStatus(err.message, "err"); }
+    });
+    const credentialForm = card.querySelector(".credential-form");
+    credentialForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const input = credentialForm.querySelector(".credential-input");
+      const credential = input.value;
+      if (!credential.trim()) {
+        input.value = "";
+        setStatus("enter a credential for " + p.name, "err");
+        return;
+      }
+      try {
+        await api("PUT",
+          "/api/v1/providers/" + encodeURIComponent(p.id) + "/credential",
+          { credential: credential });
+        await refreshAll();
+        setStatus("credential saved for " + p.name, "ok");
+      } catch (err) { setStatus("credential save failed: " + err.message, "err"); }
+      finally { input.value = ""; }
+    });
+    card.querySelector('[data-act=remove-credential]').addEventListener("click", async () => {
+      if (!confirm("Remove the stored credential for " + p.name +
+        "? The provider and its models stay registered.")) return;
+      try {
+        await api("DELETE",
+          "/api/v1/providers/" + encodeURIComponent(p.id) + "/credential");
+        await refreshAll();
+        setStatus("credential removed for " + p.name, "ok");
+      } catch (err) { setStatus("credential removal failed: " + err.message, "err"); }
     });
     card.querySelector('[data-act=remove]').addEventListener("click", async () => {
       if (!confirm("Unregister provider " + p.name + "? Its models and credential are removed.")) return;
@@ -647,8 +723,7 @@ function renderAccounts() {
   }
   root.innerHTML = "";
   for (const a of state.accounts) {
-    const card = document.createElement("div");
-    card.className = "card";
+    const card = entityGroup("account:" + a.id);
     const selProviders = new Set(a.provider_ids);
     const selModels = new Set(a.model_refs);
     // Model checkboxes GROUPED by provider (Task #0044): each provider is
@@ -669,7 +744,9 @@ function renderAccounts() {
         "</div></div>";
     }
     card.innerHTML =
-      "<h4>" + esc(a.name) + ' <span class="muted mono">' + esc(a.id) + "</span></h4>" +
+      "<summary><span class=\"group-heading\">" + esc(a.name) + "</span> " +
+      '<span class="muted mono">' + esc(a.id) + "</span></summary>" +
+      '<div class="group-body">' +
       '<div style="margin:6px 0"><strong>Providers</strong><div class="checks">' +
       state.providers.map((p) =>
         '<label><input type="checkbox" class="sel-provider" value="' + esc(p.id) + '"' +
@@ -682,7 +759,7 @@ function renderAccounts() {
       '<div class="alias-area"></div>' +
       '<div class="actions">' +
       '<button class="small" data-act="save">Save selection</button>' +
-      '<button class="small danger" data-act="remove">Delete account</button></div>';
+      '<button class="small danger" data-act="remove">Delete account</button></div></div>';
     // Re-evaluate the default-model and ambiguous-name drop-downs on every
     // selection change (only those areas re-render - the checkbox state is
     // kept).
@@ -742,17 +819,19 @@ function renderKeys() {
     root.innerHTML = '<p class="muted">No proxy keys' + (filter ? " for this account" : "") + ".</p>";
     return;
   }
-  let html = "<table><tr><th>Key ID</th><th>Account</th><th>Label</th><th>Created</th><th></th></tr>";
+  root.innerHTML = "";
   for (const k of rows) {
     const account = state.accounts.find((a) => a.id === k.account_id);
-    html += "<tr><td class=\"mono\">" + esc(k.key_id) + "</td><td>" +
-      esc(account ? account.name : k.account_id) + "</td><td>" + esc(k.label) +
-      "</td><td>" + esc(new Date(k.created_at).toLocaleString()) + "</td>" +
-      '<td><button class="small danger" data-key="' + esc(k.key_id) +
-      '">Revoke</button></td></tr>';
-  }
-  root.innerHTML = html + "</table>";
-  root.querySelectorAll("[data-key]").forEach((btn) => {
+    const card = entityGroup("key:" + k.key_id);
+    card.innerHTML =
+      "<summary><span class=\"group-heading mono\">" + esc(k.key_id) + "</span> " +
+      '<span class="muted">' + esc(account ? account.name : k.account_id) + "</span> " +
+      '<span class="badge">' + esc(k.label || "-") + "</span> " +
+      '<span class="muted">' + esc(new Date(k.created_at).toLocaleString()) + "</span></summary>" +
+      '<div class="group-body"><div class="actions">' +
+      '<button class="small danger" data-key="' + esc(k.key_id) +
+      '">Revoke</button></div></div>';
+    const btn = card.querySelector("[data-key]");
     btn.addEventListener("click", async () => {
       if (!confirm("Revoke this proxy key? Clients using it lose access immediately.")) return;
       try {
@@ -761,7 +840,8 @@ function renderKeys() {
         setStatus("key revoked", "ok");
       } catch (err) { setStatus(err.message, "err"); }
     });
-  });
+    root.appendChild(card);
+  }
 }
 
 function showCreatedKey(created) {
@@ -790,20 +870,21 @@ function renderBridges() {
     root.innerHTML = '<p class="muted">No bridge tokens yet.</p>';
     return;
   }
-  let html = "<table><tr><th>Token ID</th><th>Label</th><th>Created</th>" +
-    "<th>Status</th><th></th></tr>";
+  root.innerHTML = "";
   for (const b of state.bridges) {
-    html += "<tr><td class=\"mono\">" + esc(b.token_id) + "</td><td>" +
-      esc(b.label || "-") + "</td><td>" + esc(new Date(b.created_at).toLocaleString()) +
-      "</td><td>" + (b.online
+    const card = entityGroup("bridge:" + b.token_id);
+    card.innerHTML =
+      "<summary><span class=\"group-heading mono\">" + esc(b.token_id) + "</span> " +
+      '<span class="badge">' + esc(b.label || "-") + "</span> " +
+      '<span class="muted">' + esc(new Date(b.created_at).toLocaleString()) + "</span> " +
+      (b.online
         ? '<span class="badge ok">online</span>' +
           (b.provider_url ? ' <span class="muted mono">' + esc(b.provider_url) + "</span>" : "")
-        : '<span class="badge">offline</span>') + "</td>" +
-      '<td><button class="small danger" data-bridge="' + esc(b.token_id) +
-      '">Revoke</button></td></tr>';
-  }
-  root.innerHTML = html + "</table>";
-  root.querySelectorAll("[data-bridge]").forEach((btn) => {
+        : '<span class="badge">offline</span>') + "</summary>" +
+      '<div class="group-body"><div class="actions">' +
+      '<button class="small danger" data-bridge="' + esc(b.token_id) +
+      '">Revoke</button></div></div>';
+    const btn = card.querySelector("[data-bridge]");
     btn.addEventListener("click", async () => {
       if (!confirm("Revoke this bridge token? A live bridge is disconnected " +
           "immediately and chat via the bridged provider then answers 503.")) return;
@@ -813,7 +894,8 @@ function renderBridges() {
         setStatus("bridge token revoked", "ok");
       } catch (err) { setStatus(err.message, "err"); }
     });
-  });
+    root.appendChild(card);
+  }
 }
 
 function showCreatedBridge(created) {
@@ -914,6 +996,7 @@ async function pollStatus() {
   const changed = fingerprint !== state.statusPrev;
   state.statusPrev = fingerprint;
   renderStatusMeta(data);
+  renderActiveModels(data);
   renderClientTable(data);
   // Re-render the diagram when the data changed - but never while the
   // operator is dragging a node (the drag keeps its own positions; the
@@ -939,8 +1022,12 @@ function graphData(data) {
       sub: p.type + (p.credential_set ? "" : " - no credential") });
   }
   for (const m of data.models) {
-    nodes.push({ id: "m:" + m.ref, kind: "model", col: 1,
-      label: m.display_name || m.model_id, sub: m.model_id });
+    const activeClients = m.clients_active || 0;
+    nodes.push({ id: "m:" + m.ref, kind: "model", col: 1, active: activeClients > 0,
+      label: m.display_name || m.model_id,
+      sub: activeClients > 0
+        ? activeClients + " active client(s) - " + m.model_id
+        : m.model_id });
   }
   for (const a of data.accounts) {
     nodes.push({ id: "a:" + a.id, kind: "account", col: 2, label: a.name,
@@ -1073,6 +1160,7 @@ function renderGraph(data) {
   for (const n of nodes) {
     const pos = state.graphPos[n.id];
     const cls = "node " + n.kind +
+      (n.active ? " active" : "") +
       (state.selectedNode === n.id ? " sel" : "") +
       (highlight && !highlight.has(n.id) ? " dim" : "");
     out += '<g class="' + cls + '" data-node="' + esc(n.id) + '" transform="translate(' +
@@ -1106,8 +1194,14 @@ function renderNodeDetail(data, nodes) {
   } else if (node.kind === "model") {
     const m = data.models.find((x) => "m:" + x.ref === node.id);
     const users = data.accounts.filter((a) => accountAllows(a, m)).length;
+    const activeClients = m.clients_active || 0;
+    const usage = activeClients > 0
+      ? "<strong>" + esc(activeClients) + " active client(s)</strong> - last seen " +
+        (m.last_seen ? esc(new Date(m.last_seen).toLocaleString()) : "unknown")
+      : "no client usage within the activity window";
     html = "<h4>Model: " + esc(m.display_name || m.model_id) + "</h4><div class=\"muted mono\">" +
-      esc(m.ref) + "</div><div class=\"muted\">reachable for " + users + " account(s)</div>";
+      esc(m.ref) + "</div><div class=\"muted\">reachable for " + users + " account(s) - " +
+      usage + "</div>";
   } else if (node.kind === "account") {
     const a = data.accounts.find((x) => "a:" + x.id === node.id);
     const reachable = data.models.filter((m) => accountAllows(a, m)).length;
@@ -1143,6 +1237,25 @@ function renderNodeDetail(data, nodes) {
       "User-Agent + source address)</span></div>";
   }
   panel.innerHTML = html;
+}
+
+function renderActiveModels(data) {
+  const root = $("active-model-table");
+  const active = data.models.filter((m) => (m.clients_active || 0) > 0);
+  if (!active.length) {
+    root.innerHTML = '<p class="muted">No model usage within the activity window.</p>';
+    return;
+  }
+  let html = "<table><tr><th>Model</th><th>Reference</th><th>Active clients</th>" +
+    "<th>Last seen</th></tr>";
+  for (const m of active) {
+    html += "<tr><td>" + esc(m.display_name || m.model_id) + '</td><td class="mono">' +
+      esc(m.ref) + '</td><td><span class="badge ok">' + esc(m.clients_active) +
+      '</span></td><td>' +
+      (m.last_seen ? esc(new Date(m.last_seen).toLocaleString()) : "unknown") +
+      "</td></tr>";
+  }
+  root.innerHTML = html + "</table>";
 }
 
 function renderClientTable(data) {

@@ -41,8 +41,10 @@ conventions when extending the UI or adding preview control (Task #0013).
 - All data flows through the existing `/api/v1` management API
   (Task #0011 conventions - see `roxyllm-management-api-conventions.md`);
   the UI adds no endpoint logic of its own.
-- Provider credentials are typed once at registration (write-only input)
-  and never shown again - the UI only displays the `credential_set` badge.
+- Provider credentials are write-only inputs at registration and in each
+  provider group's credential form. The form sets or replaces a credential
+  and can remove it without unregistering the provider or deleting its models;
+  the UI never shows the value again, only the `credential_set` badge (Task #0068).
 - Generated proxy keys are displayed EXACTLY ONCE (the `api_key` field of
   `POST /api/v1/keys`); the UI warns the operator and pre-fills the key
   into the openconfig download form (the export needs a PROXY key, not the
@@ -87,5 +89,6 @@ conventions when extending the UI or adding preview control (Task #0013).
   the served app) + the contract test pinning `getWebUi` (P-002).
 - Manual browser smoke with screenshots:
   `project/scripts/webui-browser-smoke.py` (playwright + system Chromium,
-  stub Ollama-style provider, screenshots per step). Evidence for Task
-  #0012: `agent-memory/tasks/logs/0012/`.
+  stub Ollama-style provider, screenshots per step). Task #0068 extends the
+  flow with set, replace, upstream-use, and remove checks; its evidence is
+  `agent-memory/tasks/logs/0068/` (10 PNG screenshots, credentials masked).

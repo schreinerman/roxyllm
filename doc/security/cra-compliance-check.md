@@ -1,122 +1,112 @@
-# CRA Compliance Check — 2026-12-16
+# CRA Compliance Check - 2026-12-25
 
-> Task #0040. Produced by the `/mainu-check-cra` flow against the EU
-> Cyber Resilience Act (Regulation (EU) 2024/2847), BeST
-> `cyber-resilience-act.md`, governance rules P-003, STD-001, STD-004,
-> STD-005 (resolved via `governance_resolve.py`). Companion documents:
-> `cra-risk-assessment.md`, `annex1-justification.md`, `threat-model.md`,
-> `risk-register.md`, `sbom.json`, `sbom-policy.md`, `cvd-policy.md`,
-> `secure-update-policy.md`, `eu-declaration-of-conformity.md`,
-> `trivy-report.md`.
+> Task #0064 refresh of the `/mainu-check-cra` technical self-assessment for RoxyLLM 0.3.0.
+> Reference: EU Cyber Resilience Act (Regulation (EU) 2024/2847), BeST `cyber-resilience-act.md`, and governance rules P-003, STD-001, STD-004, STD-005.
 >
-> **Draft disclaimer:** this check is a technical self-assessment draft.
-> It has NOT been legally reviewed and is not legal advice or official
-> compliance proof. Before market placement, a qualified legal and
-> cybersecurity review is mandatory.
+> **Draft disclaimer:** this is not a legally reviewed compliance determination, official conformity assessment, or permission to place the product on the market. A qualified legal and cybersecurity review remains required.
+>
+> **Version and release scope:** the local source tree and the standalone clone's local `v0.3.0` tag were checked independently. Task #0057 has not defined the exact intended release commit. No hosted pipeline, tag publication, or market-placement claim is made.
 
-**Product**: RoxyLLM (self-hosted LLM proxy; Python package + Docker image)
-**Version assessed**: 0.2.x (wheel `roxyllm-0.2.0-py3-none-any.whl`)
+**Product**: RoxyLLM (self-hosted LLM proxy; Python package and Docker configuration)
+**Version assessed**: 0.3.0 local source and local `v0.3.0` tag
 **Manufacturer**: Manuel Schreiner (io-expert), info@io-expert.com
-**CRA Scope**: **In scope** (conservative assessment — see below)
+**CRA Scope**: Conservatively treated as **in scope** for this draft assessment; see below
 **Product Class**: **Default** (unlisted in Annex III)
-**Conformity Assessment**: **Module A** (internal control / self-assessment)
+**Conformity Assessment**: **Module A** (internal control / self-assessment), subject to owner and legal review
 
 ## Scope determination
 
-- Direct/indirect network connection: **yes** — the product IS a network
-  service (HTTP proxy, WebSocket bridge, Web UI).
-- Placed on the EU market through commercial activity: the product is
-  published as free open source (Apache-2.0, GitLab `ai/llm-proxy`).
-  Non-monetised FOSS is formally **out of CRA scope** (Art. 2(1),
-  BeST `cyber-resilience-act.md` §2) as long as no commercial activity
-  attaches to it. The manufacturer nevertheless prepares the product for
-  full CRA compliance (this task), so the check treats it **in scope**.
-  If RoxyLLM is ever monetised (paid support, hosted offering, data
-  collection beyond security), the FOSS exemption is lost immediately.
-- Exclusions (medical, motor, aviation, marine, defence): none apply.
+- Direct/indirect network connection: **yes** - the product is an HTTP proxy, WebSocket bridge, and Web UI service.
+- Market activity: the product is Apache-2.0 open source. Non-monetised FOSS may be out of CRA scope while no commercial activity attaches to it; this draft conservatively prepares for full CRA compliance. Paid support, a hosted offering, or other commercial activity requires a new scope decision.
+- Exclusions (medical, motor, aviation, marine, defence): none identified.
+- Radio equipment: none identified; RED is not assessed as applicable to this software product.
 
 ## Product class
 
-RoxyLLM appears in none of the Annex III categories (not identity/PAM,
-browser, antivirus, VPN, network management for devices, SIEM, OS,
-router, hypervisor, container runtime, firewall, IDS/IPS, HSM, smart
-meter gateway, smart card). It is an application-layer proxy for LLM
-APIs. **Class: Default** → conformity assessment **Module A**
-(self-assessment), CE marking + EU declaration of conformity required
-before market placement.
+RoxyLLM is an application-layer proxy for LLM APIs and does not match the listed identity/PAM, browser, antivirus, VPN, network-management, SIEM, OS, router, hypervisor, container-runtime, firewall, IDS/IPS, HSM, smart-meter, or smart-card categories. The draft classification is **Default**, with **Module A** self-assessment. This classification requires owner and legal confirmation before use in a declaration.
 
-## Annex I Part I — Product Properties
+## Status vocabulary
+
+- **Local evidence**: a command or source check passed in the stated local scope.
+- **Partial**: evidence exists, but a documented gap or unresolved scope remains.
+- **Accepted gap**: an existing documented risk accepted by the project; not a new acceptance by this run.
+- **Open**: owner, legal, release, or verification work is still required.
+
+## Annex I Part I - Product Properties
 
 | Requirement | Status | Gap / Note |
 |-------------|--------|-----------|
-| No known exploitable vulnerabilities at market placement | Compliant | trivy SBOM scan 0 findings, pip-audit clean, semgrep 0 findings, CI gates green (Task #0039 evidence). Re-run per release. |
-| Secure by default configuration | Compliant | No default credentials; management token REQUIRED (all `/api/v1/*` → 401 without it, ADR-0002); empty account selection reaches nothing (HARD-004); no debug endpoints. |
-| Confidentiality / integrity / availability protection | Compliant (deployment note) | Credentials hash-only / 0600, constant-time comparison, TLS-protected wire via operator reverse proxy (risk R-005: TLS termination is the operator's duty, documented in both manuals). |
-| Attack surface minimised | Compliant | Minimal endpoint set documented in `openapi/roxyllm.yaml`; at most two ports; unauthenticated surface = `/health`, Web UI shell, security.txt (public contact data only). |
-| DoS resilience | Accepted gap | No rate limiting / body-size cap (risk R-002, MISSION non-goal). 120 s upstream timeout bounds hung requests; operators deploy behind a reverse proxy (documented). Revisit if exposed beyond the LAN. |
-| Minimise impact of incidents | Compliant | Account scoping isolates tenants; bridge token revoke effective on next request; one-time key delivery; provider-credential redaction (R-009). |
-| Record and monitor security events | Partial | In-memory client-activity counts (privacy-safe fingerprints, Task #0020/#0038) + uvicorn access logs; no persistent audit log (risk R-006, accepted — not a stated requirement). Documented limitation. |
-| Automatic security update capability | Partial | No built-in auto-update: RoxyLLM is self-hosted; updates are operator-driven via pinned wheel / Docker image (see `secure-update-policy.md`). The mechanism to deliver secure updates exists and is documented; automatic push-update is not applicable to a self-hosted server product (justified in `annex1-justification.md`). |
-| Privacy by design | Compliant | Self-hosted, no telemetry, no external assets/CDN; machine fingerprints anonymised (8-hex prefix, Task #0038); data minimisation in status/activity features. |
+| No known exploitable vulnerabilities at market placement | **Open** | Local pip-audit, Semgrep, and Trivy-generated reference-SBOM scans found no known vulnerabilities/findings in the checked scope. This does not prove exploit absence or exact-release compliance; seven static-review observations are unscored and need triage. DAST/pentest and hosted release scans were not run. |
+| Secure by default configuration | **Partial** | Management authentication is required and unconfigured management requests returned 401; account scoping is tested. FastAPI documentation routes are disabled (Task #0066), and insecure transport, base-image pinning, and credential-entropy observations remain open. |
+| Confidentiality / integrity / availability protection | **Partial** | Proxy keys are hash-only and management/proxy credential classes are separated. Provider credentials are plaintext in `secrets.json` with 0600/0700 POSIX permissions (S-004); TLS termination is an operator responsibility. Openconfig caching and Host-derived URL observations are S-001/S-002. |
+| Attack surface minimised | **Partial** | The contract-documented surface is the documented HTTP API surface. Task #0066 disables `/openapi.json`, `/docs`, `/docs/oauth2-redirect`, and `/redoc` in both app factories; regression tests require HTTP 404. Other attack-surface observations remain open; no sensitive-data exposure was established. |
+| DoS resilience | **Accepted gap** | No rate limiting or request-body cap is implemented (R-002, MISSION non-goal). The 120 s upstream timeout and operator reverse-proxy recommendation are documented. Revisit for exposure beyond a trusted LAN. |
+| Minimise impact of incidents | **Partial** | Account scoping, bridge revocation, one-time key delivery, and credential redaction have tests. The static-review observations require owner triage before a broader assurance claim. |
+| Record and monitor security events | **Partial** | In-memory activity counts and process access logs exist; there is no persistent security audit log (R-006). Openconfig responses lack an explicit `Cache-Control: no-store` header (S-001). |
+| Automatic security update capability | **Partial / justified** | Updates are operator-driven through pinned wheels, image tags, or source tags. There is no manufacturer push channel or artifact signing; see `secure-update-policy.md` and R-003. |
+| Privacy by design | **Open** | The design is self-hosted with no external assets or telemetry. IP-derived activity fingerprints and prompts passed to providers still require an owner privacy review; this report does not claim GDPR compliance. |
 
-## Annex I Part II — Vulnerability Handling
+## Annex I Part II - Vulnerability Handling
 
 | Obligation | Status | Gap / Note |
 |-----------|--------|-----------|
-| SBOM maintained, machine-readable | Compliant | `sbom.json` (CycloneDX 1.7, trivy, 24 components); regeneration policy + CI integration in `sbom-policy.md`; sbom job in all three pipelines. |
-| Vulnerabilities patched without delay | Compliant | CI security gates block release on high+ (STD-005); CVD fix timeline: Critical/High fixed before next release (`cvd-policy.md`). |
-| Regular security tests | Partial | SAST (semgrep), SCA (trivy, pip-audit), secrets (gitleaks), IaC/container scan and 359 automated tests run in every pipeline. No DAST/pentest yet (Default class — not mandatory; recommended before first public release, see actions). |
-| Fixed vulnerabilities publicly disclosed | Partial | Release notes + changelog carry fix information; no CVE assignment process yet (open-source product — CVEs via a CNA if requested; process documented in the Art. 14 runbook below). |
-| CVD policy in place and public | Compliant | `cvd-policy.md` (ISO/IEC 29147), contact info@io-expert.com; valid for the RoxyLLM PRODUCT. Operators supply their own `security.txt` — served by RoxyLLM at `/.well-known/security.txt` from `LLMPROXY_SECURITY_*` env (Task #0040). |
-| Secure update distribution | Partial | Updates via version-pinned wheel (pip) and Docker image tags; dependency pins + pipeline-published SBOM provide integrity; artefact signing deferred (risk R-003, Low). Details + obligations: `secure-update-policy.md`. |
-| Free security updates | Compliant | Apache-2.0; no paid tier; security updates carry no charge. |
+| SBOM maintained, machine-readable | **Partial** | `sbom.json` is a Trivy-generated CycloneDX 1.7 reference with 6 components. `sbom-pip-audit.json` is a separate CycloneDX 1.4 inventory with 51 source components. No schema validation was run. Trivy has no `Results` for the pip-audit-generated SBOMs, so those files are not clean-scan proof. |
+| Vulnerabilities patched without delay | **Open / process documented** | The CVD and CI processes are documented, but no exact-release hosted pipeline or release remediation verification was performed. Static-review observations require owner triage. |
+| Regular security tests | **Partial** | Local evidence: 406 source tests and 401 tagged-clone tests, Ruff clean, pip-audit clean, Semgrep 207 rules/44 files/0 findings, and Trivy filesystem/config reports. No DAST, penetration test, fuzzing, or hosted all-three-pipeline result was run. |
+| Fixed vulnerabilities publicly disclosed | **Partial** | Release notes and the CVD workflow are documented. No CVE assignment process or public disclosure of this assessment was verified. |
+| CVD policy in place and public | **Partial** | `cvd-policy.md` defines the product contact and workflow. Public availability of the policy and each deployment's `security.txt` was not verified; no publication occurred. |
+| Secure update distribution | **Partial** | Versioned wheel/image/source update routes are documented. Artifact signing is deferred (R-003), the base image is tag-pinned (S-006), and hosted pipeline verification is missing. |
+| Free security updates | **Documented** | Apache-2.0 with no paid tier; security updates carry no charge. This is a policy statement, not a market-placement verification. |
 
-## Annex VII — Technical Documentation
+## Annex VII - Technical Documentation
 
-| Document | Present | Location |
-|----------|---------|----------|
-| Cybersecurity risk assessment | Yes | `cra-risk-assessment.md` (Task #0040) |
-| Threat model (STRIDE) | Yes | `threat-model.md` (Task #0039) |
-| Risk register | Yes | `risk-register.md` (Task #0039) |
-| Annex I justification | Yes | `annex1-justification.md` (Task #0040) |
-| SBOM (machine-readable) | Yes | `sbom.json` (CycloneDX 1.7) + `sbom-policy.md` |
-| CVD policy / security.txt | Yes | `cvd-policy.md` + runtime `/.well-known/security.txt` (Task #0040) |
-| Secure update policy | Yes | `secure-update-policy.md` (Task #0040) |
-| EU declaration of conformity | Draft | `eu-declaration-of-conformity.md` — sign at market placement |
-| Test reports | Yes | Pipeline artefacts + `cybersec-check-report.md`, `trivy-report.md` |
+| Document | Present | Location / Gap |
+|----------|---------|----------------|
+| Cybersecurity risk assessment | Yes | `cra-risk-assessment.md`, refreshed for the local 0.3.0 assessment |
+| Threat model (STRIDE) | Yes | `threat-model.md`, refreshed with current attack-surface observations |
+| Risk register | Yes | `risk-register.md`; R-001..R-010 retain existing scores, S-001..S-007 are unscored |
+| Annex I justification | Yes | `annex1-justification.md`, refreshed with evidence and open points |
+| SBOM and policy | Yes | `sbom.json`, `sbom-pip-audit.json`, `sbom-policy.md`; schema validation and full coverage remain open |
+| CVD policy / security.txt | Yes, with limitation | `cvd-policy.md`; runtime operator `security.txt` support exists, but public deployment/configuration was not verified |
+| Secure update policy | Yes | `secure-update-policy.md`; signing and hosted evidence remain open |
+| EU declaration of conformity | **Draft** | `eu-declaration-of-conformity.md`; unsigned, manufacturer address TBD, exact release version pending Task #0057 |
+| Test and scan reports | Yes, local only | `cybersec-check-report.md`, `trivy-report.md`, and `/workspace/project/agent-memory/tasks/logs/0064/` |
 
-## Art. 14 — Reporting Readiness (applies from 11 September 2026)
+## Art. 14 - Reporting Readiness (applies from 11 September 2026)
 
 | Check | Status |
 |-------|--------|
-| Single point of contact for vulnerability reports | Yes — info@io-expert.com (`cvd-policy.md`; acknowledgement ≤ 3 business days) |
-| Operator disclosure channel | Yes — `/.well-known/security.txt` served from operator-supplied `LLMPROXY_SECURITY_*` fields (Task #0040) |
-| ENISA reporting process documented | Yes — runbook below |
-| Incident runbook with 24h / 72h deadlines | Yes — runbook below |
+| Single point of contact for vulnerability reports | Defined in `cvd-policy.md`: info@io-expert.com; public availability not verified |
+| Operator disclosure channel | Runtime support for operator-supplied `LLMPROXY_SECURITY_*` values exists; a configured deployment was not verified |
+| ENISA reporting process documented | Yes - runbook below |
+| Incident runbook with 24 h / 72 h deadlines | Yes - runbook below |
 
 ### Art. 14 runbook (active exploitation / severe incident)
 
-1. **Awareness** (report, CVE, pipeline signal) → manufacturer confirms awareness (timestamp = clock start).
-2. **Within 24 h**: ENISA early warning via the single reporting platform to the CSIRT coordinator of the manufacturer's main EU establishment (Germany → BSI/ENISA platform): product identification, affected Member States (if known), suspicion of active exploitation.
-3. **Within 72 h**: vulnerability/incident notification — nature, initial assessment, corrective or mitigating measures available to users.
-4. **Fix**: patch per `cvd-policy.md` timeline (Critical/High before next release), regression test (HARD-005), full pipeline green.
-5. **Within 14 days of fix availability** (exploited vulnerability): final report — description, CVSS, CVE ID if assigned, affected versions, patch, remediation steps. Severe incidents affecting the development/release pipeline: final report within 1 month.
-6. **Users**: release notes + changelog; SBOM regenerated on dependency changes; risk register updated.
+1. **Awareness**: record the report, CVE, or pipeline signal and the timestamp when awareness begins.
+2. **Within 24 h**: submit an ENISA early warning through the single reporting platform to the CSIRT coordinator of the manufacturer's main EU establishment, with product identification, affected Member States if known, and suspicion of active exploitation.
+3. **Within 72 h**: provide the vulnerability/incident notification with the nature of the issue, initial assessment, and corrective or mitigating measures available to users.
+4. **Fix**: follow `cvd-policy.md`, add regression coverage, and obtain the required pipeline and release verification.
+5. **Within 14 days of fix availability** for an exploited vulnerability: provide the final report with description, CVSS if assigned, CVE ID if assigned, affected versions, patch, and remediation. For severe incidents affecting the development/release pipeline, the final report is due within one month.
+6. **Users and records**: update release notes, the SBOM on dependency changes, and the risk register.
 
 ## Actions Required (ordered by priority)
 
 | # | Gap | Action | Deadline |
 |---|-----|--------|----------|
-| 1 | EU declaration of conformity is a draft | Fill manufacturer address; sign before first market placement (Module A self-assessment) | Before market placement |
-| 2 | No DAST / pentest | Run an OWASP ZAP baseline scan against a test deployment; consider a pentest before wide public release | Before first public release |
-| 3 | Public disclosure process informal | Assign a CVE-request path (CNA) for any security fix that affects released versions; record in changelog | Next security fix |
-| 4 | Artefacts unsigned (R-003) | Sign wheel/image (e.g. cosign) or document the accepted risk | Mid-term |
-| 5 | No persistent audit log (R-006) | Revisit with multi-operator support | Long-term / on demand |
-| 6 | DoS resilience (R-002) | Keep the reverse-proxy recommendation prominent for any non-LAN exposure | Ongoing |
+| 1 | Exact intended release commit is unresolved | Resolve Task #0057 and rerun the complete verification on that commit. | Before release verification is claimed |
+| 2 | Documentation routes were live | Task #0066 disabled all four routes in both app factories and added regression coverage. | Done |
+| 3 | Hosted pipeline evidence is missing | After explicit authorization, synchronize and run GitHub, GitLab, and Azure pipelines for the exact release commit; archive green results. | Before release claim |
+| 4 | Seven static-review observations | Owner triage, authorized reproduction where needed, and documented fix/accept decisions. | Before final risk acceptance |
+| 5 | No DAST or penetration test | Run an authorized baseline DAST/pentest against a test deployment. | Before first public release claim |
+| 6 | No compose/container build | Run the compose build in a Docker-enabled environment. | Before container release claim |
+| 7 | DoC is unsigned | Fill the manufacturer address, resolve the exact product version, and sign after legal/technical review. | Before market placement |
+| 8 | Artifact signing and persistent audit logging | Retain as documented risks or plan separate work; no implementation was made in this task. | Owner roadmap decision |
+| 9 | DoS resilience and public CVD availability | Keep reverse-proxy guidance prominent and verify public disclosure channels before market placement. | Ongoing / before placement |
 
 ## Key dates
 
 | Obligation | Applies from |
-|-----------|-------------|
+|------------|--------------|
 | Vulnerability and incident reporting (Art. 14) | 11 September 2026 |
 | All other obligations (full CRA) | 11 December 2027 |

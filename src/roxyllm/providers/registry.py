@@ -13,9 +13,9 @@ Two layers:
 
 Security design (HARD-001, HARD-003, REQ-100):
 
-- The credential is write-only at registration time. ``get_credential``
-  exists for the server-side upstream call only (Task #0004 forwarding);
-  its result must never be logged or returned to clients.
+- Credentials are write-only through registration and credential updates.
+  ``get_credential`` exists for the server-side upstream call only (Task
+  #0004 forwarding); its result must never be logged or returned to clients.
 - No registry method includes credential values in error messages.
 """
 
@@ -112,6 +112,31 @@ class ProviderRegistry:
         if credential:
             self.secrets.set_credential(provider.id, credential)
         return provider
+
+    def set_credential(self, provider_id: str, credential: str) -> Provider:
+        """Set or replace the credential of an existing provider (Task #0068).
+
+        The provider record and its models stay unchanged. The credential is
+        stored only in the SecretsStore and is never returned to clients.
+        """
+        provider = self.get(provider_id)
+        if provider is None:
+            raise ProviderError(f"provider '{provider_id}' is not registered")
+        if not credential.strip():
+            raise ValueError("credential must not be empty")
+        self.secrets.set_credential(provider_id, credential)
+        return provider
+
+    def remove_credential(self, provider_id: str) -> bool:
+        """Remove only a provider's credential; return False for unknown ids.
+
+        Removing an already absent credential is idempotent. The provider
+        record and its models stay registered (Task #0068).
+        """
+        if self.get(provider_id) is None:
+            return False
+        self.secrets.delete_credential(provider_id)
+        return True
 
     def unregister(self, provider_id: str) -> bool:
         """Remove a provider, cascade-delete its models and its credential.

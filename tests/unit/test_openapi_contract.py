@@ -21,6 +21,7 @@ import pytest
 import yaml
 
 from roxyllm.proxy.server import create_app
+from roxyllm.proxy.webserver import create_web_app
 from roxyllm.storage.store import ConfigStore, SecretsStore
 
 CONTRACT_PATH = Path(__file__).resolve().parents[2] / "openapi" / "roxyllm.yaml"
@@ -35,6 +36,8 @@ MANAGEMENT_OPERATION_IDS = frozenset(
         "listProviders",
         "registerProvider",
         "unregisterProvider",
+        "setProviderCredential",
+        "deleteProviderCredential",
         "listProviderModels",
         "scanProviderModels",
         "setModelParameters",
@@ -88,6 +91,16 @@ def generated(tmp_path_factory: pytest.TempPathFactory) -> dict:
     return app.openapi()
 
 
+@pytest.fixture(scope="module")
+def generated_web(tmp_path_factory: pytest.TempPathFactory) -> dict:
+    directory = tmp_path_factory.mktemp("roxyllm-web-contract")
+    app = create_web_app(
+        config=ConfigStore(directory=directory),
+        secrets=SecretsStore(directory=directory),
+    )
+    return app.openapi()
+
+
 def test_contract_file_exists() -> None:
     assert CONTRACT_PATH.is_file()
 
@@ -131,6 +144,37 @@ def _operation_ids(schema: dict) -> set[str]:
             if isinstance(operation, dict) and "operationId" in operation:
                 ids.add(str(operation["operationId"]))
     return ids
+
+
+def _operation_id_map(schema: dict) -> dict[tuple[str, str], str]:
+    """Map every operation to its declared id for exact contract comparison."""
+    return {
+        (path, method): str(operation["operationId"])
+        for path, methods in schema["paths"].items()
+        for method, operation in methods.items()
+        if isinstance(operation, dict) and "operationId" in operation
+    }
+
+
+def test_all_operation_ids_match_contract(contract: dict, generated: dict) -> None:
+    """Task #0065: every runtime operation keeps the canonical contract id."""
+    assert _operation_id_map(generated) == _operation_id_map(contract)
+
+
+def test_web_app_operation_ids_match_contract(contract: dict, generated_web: dict) -> None:
+    """Task #0065: the web app matches every operation it exposes."""
+    proxy_only_paths = {
+        "/v1/models",
+        "/v1/chat/completions",
+        "/v1/apikey/rotate",
+        "/v1/apikey",
+    }
+    expected = {
+        operation: operation_id
+        for operation, operation_id in _operation_id_map(contract).items()
+        if operation[0] not in proxy_only_paths
+    }
+    assert _operation_id_map(generated_web) == expected
 
 
 def test_management_operations_exist_in_contract_and_app(contract: dict, generated: dict) -> None:
@@ -215,6 +259,16 @@ def test_status_key_machines_are_contract_first(contract: dict) -> None:
     machine = contract["components"]["schemas"]["StatusMachine"]
     assert set(machine["required"]) == {"machine_id", "last_seen"}
     assert "machines" in StatusKey.model_fields
+
+
+def test_status_model_activity_is_contract_first(contract: dict) -> None:
+    """Task #0069: active model usage is part of the status contract."""
+    from roxyllm.proxy.status import StatusModel
+
+    model_schema = contract["components"]["schemas"]["StatusModel"]
+    assert {"clients_active", "last_seen"} <= set(model_schema["required"])
+    assert {"clients_active", "last_seen"} <= set(model_schema["properties"])
+    assert {"clients_active", "last_seen"} <= set(StatusModel.model_fields)
 
 
 def test_account_alias_targets_are_contract_first(contract: dict) -> None:

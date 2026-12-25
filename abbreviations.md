@@ -118,6 +118,7 @@
 | WS | WebSocket | WS /bridge endpoint (Task #0015) |
 | WSL | Windows Subsystem for Linux |  |
 | WWW | World Wide Web | WWW-Authenticate header |
+| XDG | XDG Base Directory Specification | XDG_CONFIG_HOME selects the user configuration directory (Task #0072) |
 | XML | Extensible Markup Language |  |
 | XSS | Cross-Site Scripting | Web UI esc() defense (Task #0012) |
 | YAGNI | You Aren't Gonna Need It |  |
