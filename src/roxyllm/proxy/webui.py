@@ -75,10 +75,11 @@ def _redirect_responses() -> dict:
 def build_webui_router(*, shared_port: bool) -> APIRouter:
     """Build the Web UI router (Task #0035 port routing).
 
-    ``shared_port=True`` (ONE port serves proxy + web interface - the
-    full ``create_app`` surface): ``/webui`` serves the page; ``/`` and
-    ``/ui`` forward there (307, relative Location). ``shared_port=False``
-    (the web interface of a split-port deployment - ``create_web_app``):
+    ``shared_port=True`` (one host/port listener serves proxy + web
+    interface - the full ``create_app`` surface): ``/webui`` serves the
+    page; ``/`` and ``/ui`` forward there (307, relative Location).
+    ``shared_port=False`` (the web interface of an independent listener -
+    ``create_web_app``):
     ``/`` and ``/ui`` serve the page; ``/webui`` forwards to ``/`` (307).
     """
     router = APIRouter()

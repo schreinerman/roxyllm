@@ -92,6 +92,7 @@
 | REST | Representational State Transfer |  |
 | RFC | Request for Comments | RFC 2119 keywords; RFC 9116 security.txt (Task #0040) |
 | RGBA | Red, Green, Blue, Alpha (colour channels) |  |
+| RPC | Remote Procedure Call | OpenCode typed plugin RPC (Task #0073) |
 | SAST | Static Application Security Testing |  |
 | SBOM | Software Bill of Materials | CycloneDX |
 | SCA | Software Composition Analysis |  |
@@ -106,7 +107,9 @@
 | STRIDE | Spoofing, Tampering, Repudiation, Information disclosure, Denial of service, Elevation of privilege |  |
 | SVG | Scalable Vector Graphics |  |
 | TBD | To Be Defined |  |
+| TDD | Test-Driven Development |  |
 | TLS | Transport Layer Security |  |
+| TUI | Terminal User Interface | OpenCode plugin form (Task #0073) |
 | UA | User-Agent |  |
 | UI | User Interface |  |
 | URI | Uniform Resource Identifier | security.txt Contact/Encryption/Policy fields (Task #0040) |

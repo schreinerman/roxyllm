@@ -1,0 +1,4 @@
+# Task #0080 false positives: WebSocket scheme mentions appear only in
+# explanatory documentation, never as executable connections in these paths.
+doc/
+openapi/

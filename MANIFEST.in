@@ -3,3 +3,4 @@ include README.md
 include LICENSE
 recursive-include src/roxyllm/proxy/webui *.html
 recursive-include src/roxyllm/opencode/skills *.md
+recursive-include src/roxyllm/opencode/plugin *.js *.json

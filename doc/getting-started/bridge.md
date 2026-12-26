@@ -8,10 +8,13 @@ The bridge onboards an LLM provider running on a machine behind
 NAT/firewall (laptop, home server - e.g. llama.cpp, vLLM, LM Studio) into a
 RoxyLLM proxy running elsewhere. The bridge CLI connects **outbound** via
 WebSocket (`WS /bridge`; encrypted `wss://` whenever the proxy URL is
-https) - no inbound port has to be opened and nothing has to be installed in
-the local network. Only the requests the proxy itself builds travel through
-the bridge; no client proxy key, no provider credential and no bridge token
-ever reaches the local provider.
+https). The bridge machine needs no inbound port and nothing has to be
+installed in the local network. A dedicated server-side bridge listener must
+still be reachable or published unless it shares a proxy or WebUI listener.
+Only the requests the proxy itself builds travel through the bridge; no client
+proxy key, proxy-stored provider credential or bridge token reaches the local
+provider. An operator-supplied local-provider key is sent only to that local
+provider, as described below.
 
 Prerequisites:
 
@@ -22,6 +25,31 @@ Prerequisites:
   `http://127.0.0.1:8000/` for llama.cpp)
 - RoxyLLM installed on BOTH machines (the proxy machine and the local
   provider machine - the wheel installs anywhere with Python >= 3.11)
+
+## Listener and bridge URL
+
+The proxy process has independent proxy, WebUI and bridge listeners. The
+bridge port defaults to the proxy port; an omitted bridge host inherits the
+host of a surface with a matching port. Surfaces share a listener only when
+BOTH final bind host and port match. `WS /bridge` is present only on a
+listener that includes the bridge surface. A dedicated listener must be
+reachable by bridge clients; the outbound bridge connection does not publish
+that listener for them.
+
+The management API's `bridge_url` is an **HTTP listener URL**, not a `ws://`
+or `wss://` URL and it does not include `/bridge`. Shared management/bridge
+listeners reuse the request origin; a dedicated listener uses its configured
+port and explicit bind host, with wildcard binds falling back to the request
+hostname. This preserves listener identity when another surface has the same
+numeric port on a different host. The WebUI prefers this value and uses a
+same-origin fallback when it is null. The bridge CLI derives the WebSocket URL
+from the HTTP scheme and appends `/bridge`.
+
+Optional exact allowlists can restrict normalized Host-header hostnames and
+client IP addresses. Empty or unset lists allow all; when both lists are set
+they are ANDed. Rejected HTTP requests answer **403**, and rejected
+WebSockets close with application code **4403**. These checks do not replace
+bridge authentication or TLS.
 
 ## 1 Create a Bridge Token (proxy machine)
 
@@ -53,7 +81,7 @@ roxyllm bridge -u https://proxy.example.com \
 
 | Flag | Meaning |
 |---|---|
-| `-u, --url` | Proxy URL (`http://` or `https://`; https gives the encrypted `wss://` channel) |
+| `-u, --url` | Bridge listener URL (`http://` or `https://`; https gives the encrypted `wss://` channel). Use the HTTP `bridge_url` shown by the WebUI when it is available |
 | `--token-env VAR` | Read the bridge token from environment variable VAR (RECOMMENDED - `-t TOKEN` puts the token in argv, which is world-readable and lands in the shell history) |
 | `-p, --provider-url` | The LOCAL provider URL the bridge serves |
 | `--name` | Display name of the bridged provider (default: the token label) |
@@ -156,4 +184,6 @@ new token (step 1) to onboard the machine again.
 | Chat returns HTTP 503 "bridge offline" | The bridge is not connected - check `roxyllm proxy bridge list` (proxy side) or `GET /api/v1/bridges`; restart the bridge CLI |
 | `roxyllm bridge`: "the proxy rejected the bridge token" | Token wrong or revoked - check `roxyllm proxy bridge list`, create a new token; the CLI deliberately does not retry this |
 | Bridge connects but the proxy does not see the token entry | Token was created via CLI after the proxy start (server caches the data dir) - restart the proxy or create the token via the management API |
+| Bridge connection refused or cannot reach the listener | A dedicated server-side bridge listener must be reachable or published unless it shares an existing listener |
+| HTTP 403 or WebSocket close 4403 | Check the exact normalized hostname/client-IP allowlists; empty lists allow all |
 | Local provider unreachable through the bridge | Check the local provider URL (`-p`) and that the provider is up on that machine |

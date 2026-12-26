@@ -74,6 +74,15 @@ def test_opencode_skills_are_included_in_distributions() -> None:
     assert "recursive-include src/roxyllm/opencode/skills *.md" in manifest
 
 
+def test_opencode_plugin_is_included_in_distributions() -> None:
+    # Task #0073: pip and wheel installs must carry the complete plugin package.
+    package_data = _pyproject()["tool"]["setuptools"]["package-data"]["roxyllm"]
+    assert "opencode/plugin/*.js" in package_data
+    assert "opencode/plugin/package.json" in package_data
+    manifest = (PYPROJECT_PATH.parent / "MANIFEST.in").read_text(encoding="utf-8")
+    assert "recursive-include src/roxyllm/opencode/plugin *.js *.json" in manifest
+
+
 def test_source_distribution_manifest_includes_required_files() -> None:
     # Task #0056: the sdist must carry the readme, license and Web UI asset.
     manifest = (PYPROJECT_PATH.parent / "MANIFEST.in").read_text(encoding="utf-8")

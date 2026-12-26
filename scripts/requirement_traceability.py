@@ -45,6 +45,8 @@ def load_mapping(path: Path) -> list[dict]:
 
 def read_junit(path: Path) -> dict[str, str]:
     """Return pytest node ids mapped to PASS, FAIL, or SKIPPED."""
+    # False positive: pytest-generated JUnit XML is trusted CI input.
+    # nosemgrep
     root = ET.parse(path).getroot()
     results: dict[str, str] = {}
     for case in root.iter("testcase"):

@@ -170,9 +170,9 @@ class RequestForwarder:
         """Release the shared upstream client (idempotent).
 
         Optional cleanup hook: without it the pooled connections die with
-        the process. The split-port deployment shares one service
-        container between two servers, so no app teardown calls this -
-        closing on one surface's shutdown would break the other.
+        the process. The multi-listener deployment shares one service
+        container between its listeners, so no app teardown calls this -
+        closing on one surface's shutdown would break the others.
         """
         with self._client_lock:
             if self._shared_client is not None:

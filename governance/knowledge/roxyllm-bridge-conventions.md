@@ -115,3 +115,25 @@ management, multi-connection tokens).
   proves all of this). A bridge provider record still has no stored
   credential: the e2e test's "no Authorization header" assertion stays
   valid for bridges started without the flag.
+
+## Listener topology and network allowlists (Task #0079, ADR-0008)
+
+- `roxyllm serve` configures proxy, WebUI and bridge bind hosts/ports
+  independently. The bridge port defaults to the proxy port;
+  `LLMPROXY_BRIDGE_PORT` and `--bridge-port` override it, with CLI taking
+  precedence. The default bind host is `0.0.0.0`.
+- Listeners share only when both bind host and port match. Equal numeric
+  ports on different hosts stay independent. All listeners share the
+  stores, bridge registry and activity tracker in one process.
+- An omitted WebUI/bridge host inherits the host of a shared surface;
+  explicit hosts win. A distinct bridge port defaults to `0.0.0.0`.
+- `LLMPROXY_ALLOWED_HOSTNAMES` / `--allowed-hostname` and
+  `LLMPROXY_ALLOWED_IPS` / `--allowed-ip` are optional exact allowlists.
+  Empty lists allow all. Host matching uses the normalized Host header;
+  IP matching uses the ASGI client address, not a forwarded-header hint.
+- Rejected HTTP requests return 403. Rejected WebSocket handshakes are
+  accepted and closed with 4403 so clients receive the application close
+  code; no bridge route or token validation runs for the rejected request.
+- The management API returns `bridge_url` for a dedicated bridge listener;
+  the WebUI prefers it and falls back to the same origin for direct app
+  factory use.

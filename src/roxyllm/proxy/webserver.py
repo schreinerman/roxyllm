@@ -1,32 +1,37 @@
-"""Web interface HTTP surface on its own port (Task #0016, REQ-006).
+"""Web interface HTTP surface on its configured listener (Task #0016, REQ-006).
 
-Split-port deployment (``roxyllm serve --port 8000 --web-port 80``;
-both ports assignable via the environment - LLMPROXY_PORT /
-LLMPROXY_WEB_PORT, Task #0035): the PROXY surface (client endpoints +
-``WS /bridge``) listens on ``--port``; the WEB INTERFACE built here
-listens on ``--web-port``:
+Independent or shared listeners (``roxyllm serve --port 8000 --web-port
+80``; ports and hosts assignable via CLI or environment - LLMPROXY_PORT /
+LLMPROXY_WEB_PORT, Task #0035 and Task #0079): the PROXY surface listens
+on ``--host``/``--port``; the WEB INTERFACE built here listens on
+``--web-host``/``--web-port``. The BRIDGE surface can share either
+listener or use its own ``--bridge-host``/``--bridge-port``:
 
-- web port: ``GET /health``, ``GET /`` / ``GET /ui``
+- web listener: ``GET /health``, ``GET /`` / ``GET /ui``
   (the operator Web UI shell - Task #0035: the UI lives at the root on
-  its own port), ``GET /webui`` (forwards to ``/``), ``/api/v1/*``
+  its own listener), ``GET /webui`` (forwards to ``/``), ``/api/v1/*``
   (the management API, ADR-0002) and ``GET /openconfig.json``.
-- proxy port: ``GET /health``, ``/v1/models``,
-  ``POST /v1/chat/completions``, ``GET /openconfig.json``, ``WS /bridge``
-  (see ``roxyllm/proxy/server.py``).
+- proxy listener: ``GET /health``, ``/v1/models``,
+  ``POST /v1/chat/completions``, ``GET /openconfig.json`` and optionally
+  ``WS /bridge`` (see ``roxyllm/proxy/server.py``).
+- bridge listener: ``GET /health`` and ``WS /bridge`` only (see
+  ``roxyllm/proxy/bridge_server.py``).
 
 The Web UI page and its JavaScript use RELATIVE api paths, so serving
 the page and the management API from the SAME app keeps the UI
-same-origin on the web port - no CORS, no token leak across origins.
+same-origin on the web listener - no CORS, no token leak across origins.
 
 ``GET /openconfig.json`` is served by BOTH surfaces (the contract
 documents the union): the web interface copy points its ``baseURL`` at
-the PROXY port (``proxy_port``), because clients must never be pointed
-at the web port. The export keeps its proxy-key authentication and
+the PROXY listener (``proxy_port``), because clients must never be pointed
+at the web listener. The export keeps its proxy-key authentication and
 account scoping there (HARD-002/HARD-004), identical to the proxy copy.
 
-When both ports are equal, ``serve`` runs ONE ``create_app`` server
-(full surface; the Web UI is served at ``/webui`` and ``/`` / ``/ui``
-forward there - Task #0035) and this module is not used.
+When the proxy and WebUI have the same bind host and port, ``serve`` runs
+ONE ``create_app`` server (full surface; the Web UI is served at
+``/webui`` and ``/`` / ``/ui`` forward there - Task #0035) and this module
+is not used for that listener. Equal numeric ports on different hosts
+remain independent listeners.
 
 Note: like ``server.py`` this module deliberately does NOT use
 ``from __future__ import annotations`` - FastAPI resolves the endpoint
@@ -34,6 +39,7 @@ signatures at definition time, and the routes are closures over the app
 services.
 """
 
+from collections.abc import Iterable
 from typing import Annotated, Callable
 
 import httpx
@@ -43,9 +49,11 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from roxyllm import __version__
 from roxyllm.bridge.registry import BridgeRegistry
+from roxyllm.bridge.server import HELLO_TIMEOUT, build_bridge_router
 from roxyllm.providers.registry import AdapterRegistry
 from roxyllm.proxy.activity import ClientActivityTracker
 from roxyllm.proxy.management import ManagementAuth, build_management_router
+from roxyllm.proxy.network import NetworkAllowlistMiddleware
 from roxyllm.proxy.openconfig import build_openconfig
 from roxyllm.proxy.security_headers import SecurityHeadersMiddleware
 from roxyllm.proxy.security_txt import build_security_txt_router
@@ -60,13 +68,13 @@ _bearer_scheme = HTTPBearer(auto_error=False)
 
 
 def proxy_base_url(request: Request, proxy_port: int | None) -> str:
-    """The base URL clients must use for the PROXY (not the web port).
+    """The base URL clients must use for the PROXY (not the web listener).
 
     ``proxy_port`` is None (standalone web app / shared-port mode): the
     request's own base URL - the web interface IS the proxy there. With
-    a proxy port (split-port deployment): keep the scheme and hostname
+    a proxy port (independent proxy listener): keep the scheme and hostname
     the browser used and swap the port, so the exported openconfig.json
-    points clients at the proxy surface instead of this web port.
+    points clients at the proxy surface instead of this web listener.
     """
     if proxy_port is None:
         return str(request.base_url).rstrip("/")
@@ -84,9 +92,16 @@ def create_web_app(
     adapters: AdapterRegistry | None = None,
     client_factory: Callable[[], httpx.Client] | None = None,
     management_token: str | None = None,
+    bridge_port: int | None = None,
+    bridge_host: str | None = None,
+    bridge_shared: bool | None = None,
     bridge_registry: BridgeRegistry | None = None,
     activity: ClientActivityTracker | None = None,
     proxy_port: int | None = None,
+    bridge: bool = False,
+    bridge_hello_timeout: float = HELLO_TIMEOUT,
+    allowed_hostnames: Iterable[str] | str | None = None,
+    allowed_ips: Iterable[str] | str | None = None,
 ) -> FastAPI:
     """Build the roxyllm WEB INTERFACE app (Task #0016).
 
@@ -96,7 +111,7 @@ def create_web_app(
     every management request answers 401 - secure by default).
 
     ``bridge_registry`` should be the SAME registry the proxy app uses
-    (``serve`` shares one across both surfaces in a split-port
+    (``serve`` shares one across all listeners in a multi-listener
     deployment) so bridge provider scans see the live connections.
     ``proxy_port`` is the port the PROXY surface listens on; the
     openconfig export served here points its ``baseURL`` at it.
@@ -133,6 +148,12 @@ def create_web_app(
     )
     # Security response headers on EVERY response (Task #0039,
     # BeST security.md section 8; same middleware as the proxy surface).
+    # Keep security headers outside the allowlist rejection response.
+    app.add_middleware(
+        NetworkAllowlistMiddleware,
+        allowed_hostnames=allowed_hostnames,
+        allowed_ips=allowed_ips,
+    )
     app.add_middleware(SecurityHeadersMiddleware)
 
     # RFC 9116 security.txt from the operator-supplied LLMPROXY_SECURITY_*
@@ -210,6 +231,9 @@ def create_web_app(
             bridge_registry=services.bridge_registry,
             client_factory=client_factory,
             activity=activity,
+            bridge_port=bridge_port,
+            bridge_host=bridge_host,
+            bridge_shared=bridge_shared,
         )
     )
 
@@ -217,6 +241,15 @@ def create_web_app(
     # the web interface's own port the UI is served at / and /ui; /webui
     # forwards back to /.
     app.include_router(build_webui_router(shared_port=False))
+
+    if bridge:
+        app.include_router(
+            build_bridge_router(
+                bridge_service=services.bridge_service,
+                bridge_registry=services.bridge_registry,
+                hello_timeout=bridge_hello_timeout,
+            )
+        )
 
     # Test/inspection access to the live bridge state (in memory, no
     # secret material - the registry holds connections, never tokens).

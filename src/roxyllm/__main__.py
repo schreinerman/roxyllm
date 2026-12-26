@@ -4,18 +4,20 @@ Invoked as ``roxyllm proxy ...`` (Task #0026) or via the module entry
 ``python -m roxyllm``. The management surface is API/CLI/Web-UI based
 (REQ-006). This CLI exposes the provider registry (Task #0003), model
 discovery (Task #0003), account/proxy key management, bridge tokens
-(Task #0015) and the servers themselves: ``serve`` runs the PROXY surface
-and the WEB INTERFACE on separate ports (Task #0016; default 8000 / 80,
-shared-port mode when both ports are equal). The bridge CLI
-(``roxyllm bridge``, Task #0015) is the other subcommand of the single
-``roxyllm`` tool (Task #0026) - it runs NEXT TO the local LLM provider,
-not on the proxy.
+(Task #0015) and the servers themselves: ``serve`` runs the PROXY,
+WEB INTERFACE and BRIDGE surfaces (Task #0079). Each surface has an
+independent bind host and port; equal host/port pairs share one listener
+and app. The bridge CLI (``roxyllm bridge``, Task #0015) is the other
+subcommand of the single ``roxyllm`` tool (Task #0026) - it runs NEXT TO
+the local LLM provider, not on the proxy.
 
-``serve`` reads its bind ports from the environment (Task #0035):
-``LLMPROXY_PORT`` (proxy surface, default 8000) and ``LLMPROXY_WEB_PORT``
-(web interface, default 80) - CLI flags override - so an environment
-file can assign different ports for webui and proxy. Equal ports run
-shared-port mode (ONE server, Web UI at /webui).
+``serve`` reads its bind ports from the environment (Task #0035 and
+Task #0079): ``LLMPROXY_PORT`` (proxy surface, default 8000),
+``LLMPROXY_WEB_PORT`` (web interface, default 80), and
+``LLMPROXY_BRIDGE_PORT`` (bridge surface, default: proxy port) - CLI
+flags override. Optional exact hostname and client-IP allowlists are
+available through ``LLMPROXY_ALLOWED_HOSTNAMES`` and
+``LLMPROXY_ALLOWED_IPS``. Empty allowlists permit all hosts and clients.
 
 Credentials are never taken from the command line (process listings and
 shell history would leak them - HARD-003): use ``--credential-stdin`` or
@@ -36,6 +38,16 @@ from roxyllm.bridge import BridgeError, BridgeService
 from roxyllm.discovery import ModelDiscovery
 from roxyllm.providers import ProviderError, ProviderRegistry
 from roxyllm.storage.store import ConfigStore, SecretsStore, StorageError
+
+DEFAULT_BIND_HOST = "0.0.0.0"
+
+
+class _ExplicitValueAction(argparse.Action):
+    """Remember that an option was supplied instead of left at its default."""
+
+    def __call__(self, parser, namespace, values, option_string=None) -> None:
+        setattr(namespace, self.dest, values)
+        setattr(namespace, f"{self.dest}_explicit", True)
 
 
 def _stores() -> tuple[ConfigStore, SecretsStore]:
@@ -303,10 +315,10 @@ def _cmd_bridge_revoke(args: argparse.Namespace) -> int:
 def _listen_socket(host: str, port: int):
     """Bind and listen on host:port BEFORE the servers start (Task #0016).
 
-    Split-port mode needs both ports free up front: if one port is taken
-    or needs privileges the command must fail cleanly instead of running
-    one server alone (no silent half-start, STD-001). The bound sockets
-    are handed to uvicorn afterwards.
+    Every unique listener must be free up front: if one host/port pair is
+    taken or needs privileges the command must fail cleanly instead of
+    running a partial service (no silent half-start, STD-001). The bound
+    sockets are handed to uvicorn afterwards.
     """
     import socket
 
@@ -356,11 +368,13 @@ def _resolve_serve_ports(
     compose ``environment:`` or a shell export) so webui and proxy run
     on different ports without touching the command line:
 
-    - ``LLMPROXY_PORT``     proxy surface port    (default 8000)
-    - ``LLMPROXY_WEB_PORT`` web interface port    (default 80)
+    - ``LLMPROXY_PORT``      proxy surface port      (default 8000)
+    - ``LLMPROXY_WEB_PORT``  web interface port      (default 80)
+    - ``LLMPROXY_BRIDGE_PORT`` bridge surface port   (default: proxy port)
 
-    Equal ports -> shared-port mode (ONE server, Web UI at /webui);
-    different ports -> split-port mode (two servers, one process).
+    Equal host/port pairs share one listener and app; distinct pairs get
+    independent listeners in the same process. The bridge port is resolved
+    separately by ``_resolve_bridge_port``.
     """
     port = args.port if args.port is not None else (_env_port("LLMPROXY_PORT") or 8000)
     web_port = (
@@ -368,24 +382,77 @@ def _resolve_serve_ports(
         if args.web_port is not None
         else (_env_port("LLMPROXY_WEB_PORT") or 80)
     )
-    return args.host, int(port), args.web_host, int(web_port)
+    web_host = args.web_host
+    if web_port == port and not getattr(args, "web_host_explicit", False):
+        # An omitted WebUI host follows the proxy host in shared-port mode.
+        # This keeps the historical one-listener default without changing
+        # an explicitly requested, independent bind address.
+        web_host = args.host
+    return args.host, int(port), web_host, int(web_port)
+
+
+def _resolve_bridge_port(args: argparse.Namespace, proxy_port: int) -> int:
+    """Resolve the bridge port, defaulting to the proxy port for compatibility."""
+    bridge_port = getattr(args, "bridge_port", None)
+    if bridge_port is not None:
+        return int(bridge_port)
+    return _env_port("LLMPROXY_BRIDGE_PORT") or proxy_port
+
+
+def _resolve_network_allowlists(
+    args: argparse.Namespace,
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Resolve exact hostname and client-IP allowlists (CLI > environment)."""
+    from roxyllm.proxy.network import parse_allowed_hostnames, parse_allowed_ips
+
+    hostnames = getattr(args, "allowed_hostnames", None)
+    hostnames_from_env = hostnames is None
+    if hostnames_from_env:
+        hostnames = os.environ.get("LLMPROXY_ALLOWED_HOSTNAMES")
+    ips = getattr(args, "allowed_ips", None)
+    ips_from_env = ips is None
+    if ips_from_env:
+        ips = os.environ.get("LLMPROXY_ALLOWED_IPS")
+    try:
+        parsed_hostnames = parse_allowed_hostnames(hostnames)
+    except ValueError as exc:
+        if hostnames_from_env:
+            raise ValueError(f"LLMPROXY_ALLOWED_HOSTNAMES: {exc}") from None
+        raise
+    try:
+        parsed_ips = parse_allowed_ips(ips)
+    except ValueError as exc:
+        if ips_from_env:
+            raise ValueError(f"LLMPROXY_ALLOWED_IPS: {exc}") from None
+        raise
+    return parsed_hostnames, parsed_ips
+
+
+def _group_listeners(
+    surfaces: tuple[tuple[str, str, int], ...],
+) -> list[tuple[str, int, dict[str, bool]]]:
+    """Group surfaces only when both bind host and port are equal."""
+    groups: dict[tuple[str, int], dict[str, bool]] = {}
+    for name, surface_host, surface_port in surfaces:
+        flags = groups.setdefault(
+            (surface_host, surface_port),
+            {"proxy": False, "web": False, "bridge": False},
+        )
+        flags[name] = True
+    return [
+        (surface_host, surface_port, flags)
+        for (surface_host, surface_port), flags in groups.items()
+    ]
 
 
 def _cmd_serve(args: argparse.Namespace) -> int:
-    """Run the proxy + web interface servers (Task #0004, Task #0016).
+    """Run proxy, web interface, and bridge listeners in one process.
 
-    Task #0016 (port separation): the PROXY surface (client endpoints +
-    WS /bridge) listens on ``--host``/``--port`` (default 127.0.0.1:8000)
-    and the WEB INTERFACE (Web UI + /api/v1 management API) on
-    ``--web-host``/``--web-port`` (default 127.0.0.1:80) - two servers in
-    ONE process over one shared service container (stores, caches and
-    live bridge connections are shared). When both ports are equal, a
-    single server runs the full surface and the Web UI is served at
-    /webui while / and /ui forward there (shared-port mode - used by the
-    web preview and the Docker image, which expose one port).
-
-    Task #0035: both ports can be assigned in an environment file
-    (``LLMPROXY_PORT`` / ``LLMPROXY_WEB_PORT``); CLI flags override.
+    Equal bind hosts and ports share one listener and one app. All other
+    host/port pairs get their own app, while stores, the bridge registry,
+    and activity tracking remain shared. Every unique socket is bound
+    before any server starts, so a busy address cannot leave a
+    half-running service.
     """
     import threading
 
@@ -393,83 +460,138 @@ def _cmd_serve(args: argparse.Namespace) -> int:
 
     from roxyllm.bridge.registry import BridgeRegistry
     from roxyllm.proxy.activity import ClientActivityTracker
+    from roxyllm.proxy.bridge_server import create_bridge_app
     from roxyllm.proxy.server import create_app
     from roxyllm.proxy.webserver import create_web_app
     from roxyllm.storage.store import ConfigStore, SecretsStore
 
     host, port, web_host, web_port = _resolve_serve_ports(args)
+    bridge_host = getattr(args, "bridge_host", DEFAULT_BIND_HOST)
+    bridge_port = _resolve_bridge_port(args, port)
+    if not getattr(args, "bridge_host_explicit", False):
+        # Preserve the convenient shared-port default: when the bridge
+        # shares a surface port and no host was explicitly requested, use
+        # that surface's host. A distinct bridge port still defaults to
+        # 0.0.0.0. Explicit hosts always win and are never silently changed.
+        if bridge_port == port:
+            bridge_host = host
+        elif bridge_port == web_port:
+            bridge_host = web_host
+    allowed_hostnames, allowed_ips = _resolve_network_allowlists(args)
 
-    if web_port == port:
-        # Shared-port mode (Task #0016): ONE server, full surface.
-        print(
-            f"roxyllm: proxy + web interface on http://{host}:{port} "
-            "(shared port; Web UI at /webui - / and /ui forward there)",
-            file=sys.stderr,
-        )
-        app = create_app()
-        # Secure by default: bind loopback only unless the operator opts in.
-        uvicorn.run(app, host=host, port=port)
-        return 0
+    # A listener is shared only by the exact host/port pair. Equal ports
+    # on different hosts remain independent listeners.
+    surfaces = (
+        ("proxy", host, port),
+        ("web", web_host, web_port),
+        ("bridge", bridge_host, bridge_port),
+    )
+    groups = _group_listeners(surfaces)
 
-    # Split-port mode (Task #0016): bind both ports before anything
-    # starts, so a failed bind never leaves a half-running server.
-    proxy_socket = None
-    try:
-        proxy_socket = _listen_socket(host, port)
-        web_socket = _listen_socket(web_host, web_port)
-    except OSError as exc:
-        if proxy_socket is not None:
-            proxy_socket.close()
-        print(f"error: {exc}", file=sys.stderr)
-        return 1
-
-    # One service container for both surfaces: the web interface shares
-    # the stores, the caches and the live bridge registry with the proxy
-    # (a bridge token created in the Web UI is immediately usable). The
-    # client activity tracker is shared too (Task #0020): the status page
-    # on the web port counts the clients of the PROXY port's token
-    # endpoints (/v1/* and /openconfig.json).
     config = ConfigStore()
     secrets = SecretsStore()
     bridge_registry = BridgeRegistry()
     activity = ClientActivityTracker()
-    proxy_app = create_app(
-        config=config,
-        secrets=secrets,
-        bridge_registry=bridge_registry,
-        activity=activity,
-        management=False,
-        webui=False,
-    )
-    web_app = create_web_app(
-        config=config,
-        secrets=secrets,
-        bridge_registry=bridge_registry,
-        activity=activity,
-        proxy_port=port,
-    )
-    print(
-        f"roxyllm: proxy surface on http://{host}:{port}, "
-        f"web interface on http://{web_host}:{web_port} (Task #0016)",
-        file=sys.stderr,
-    )
-
-    proxy_server = uvicorn.Server(uvicorn.Config(proxy_app, log_level="info"))
-    web_server = uvicorn.Server(uvicorn.Config(web_app, log_level="info"))
-    web_thread = threading.Thread(
-        target=web_server.run,
-        args=([web_socket],),
-        name="roxyllm-web",
-        daemon=True,
-    )
-    web_thread.start()
+    bound = []
     try:
-        # Main thread: uvicorn installs the signal handlers here (Ctrl-C /
-        # SIGTERM shut the proxy down); the web server follows below.
-        proxy_server.run([proxy_socket])
+        try:
+            for listen_host, listen_port, group in groups:
+                bound.append(
+                    (
+                        listen_host,
+                        listen_port,
+                        group,
+                        _listen_socket(listen_host, listen_port),
+                    )
+                )
+        except OSError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+
+        listeners = []
+        for listen_host, listen_port, group, sock in bound:
+            include_proxy = group["proxy"]
+            include_web = group["web"]
+            include_bridge = group["bridge"]
+            common = {
+                "config": config,
+                "secrets": secrets,
+                "bridge_registry": bridge_registry,
+                "activity": activity,
+                "allowed_hostnames": allowed_hostnames,
+                "allowed_ips": allowed_ips,
+            }
+            if include_proxy and include_web:
+                app = create_app(
+                    **common,
+                    management=True,
+                    webui=True,
+                    bridge=include_bridge,
+                    bridge_port=bridge_port,
+                    bridge_host=bridge_host,
+                    bridge_shared=include_bridge,
+                )
+                label = "proxy + web interface"
+            elif include_proxy:
+                app = create_app(
+                    **common,
+                    management=False,
+                    webui=False,
+                    bridge=include_bridge,
+                    bridge_port=bridge_port,
+                    bridge_host=bridge_host,
+                    bridge_shared=include_bridge,
+                )
+                label = "proxy" + (" + bridge" if include_bridge else "")
+            elif include_web:
+                app = create_web_app(
+                    **common,
+                    proxy_port=port,
+                    bridge=include_bridge,
+                    bridge_port=bridge_port,
+                    bridge_host=bridge_host,
+                    bridge_shared=include_bridge,
+                )
+                label = "web interface" + (" + bridge" if include_bridge else "")
+            else:
+                app = create_bridge_app(**common)
+                label = "bridge"
+            listeners.append((app, sock, listen_host, listen_port, label))
+
+        print(
+            "roxyllm: "
+            + "; ".join(
+                f"{label} on http://{listen_host}:{listen_port}"
+                for _app, _sock, listen_host, listen_port, label in listeners
+            ),
+            file=sys.stderr,
+        )
+        servers = [
+            (uvicorn.Server(uvicorn.Config(app, log_level="info")), sock, label)
+            for app, sock, _listen_host, _listen_port, label in listeners
+        ]
+        threads = []
+        for server, sock, label in servers[1:]:
+            thread = threading.Thread(
+                target=server.run,
+                args=([sock],),
+                name=f"roxyllm-{label}",
+                daemon=True,
+            )
+            thread.start()
+            threads.append(thread)
+        try:
+            # Uvicorn installs signal handlers in the main thread. Other
+            # listeners follow the main server's shutdown.
+            servers[0][0].run([servers[0][1]])
+        finally:
+            for server, _sock, _label in servers[1:]:
+                server.should_exit = True
+            for thread in threads:
+                thread.join(timeout=15)
     finally:
-        web_server.should_exit = True
-        web_thread.join(timeout=15)
+        for _listen_host, _listen_port, _group, sock in bound:
+            sock.close()
     return 0
 
 
@@ -664,22 +786,31 @@ def build_parser() -> argparse.ArgumentParser:
     bridge_revoke.set_defaults(func=_cmd_bridge_revoke)
 
     serve = subcommands.add_parser(
-        "serve", help="run the proxy and web interface servers (Task #0016)"
+        "serve", help="run the proxy, web interface, and bridge servers (Task #0079)"
     )
-    serve.add_argument("--host", default="127.0.0.1", help="bind address (default: loopback only)")
+    serve.add_argument(
+        "--host",
+        default=DEFAULT_BIND_HOST,
+        help="proxy bind address (default: 0.0.0.0)",
+    )
     serve.add_argument(
         "--port",
         type=int,
         default=None,
         help=(
             "proxy bind port (default: 8000, environment: LLMPROXY_PORT; "
-            "the flag overrides the environment)"
+            "the flag overrides the environment); equal host/port pairs "
+            "share a listener"
         ),
     )
     serve.add_argument(
         "--web-host",
-        default="127.0.0.1",
-        help="web interface bind address (default: loopback only)",
+        default=DEFAULT_BIND_HOST,
+        action=_ExplicitValueAction,
+        help=(
+            "web interface bind address (default: 0.0.0.0; when sharing "
+            "the proxy host/port pair, an omitted host inherits the proxy host)"
+        ),
     )
     serve.add_argument(
         "--web-port",
@@ -688,8 +819,51 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "web interface bind port (default: 80, environment: "
             "LLMPROXY_WEB_PORT; the flag overrides the environment); equal "
-            "to --port runs ONE server with the Web UI at /webui "
-            "(shared-port mode - / and /ui forward to /webui)"
+            "to --port on the same bind host runs ONE server with the Web UI "
+            "at /webui (shared-port mode - / and /ui forward to /webui)"
+        ),
+    )
+    serve.add_argument(
+        "--bridge-host",
+        default=DEFAULT_BIND_HOST,
+        action=_ExplicitValueAction,
+        help=(
+            "bridge WebSocket bind address (default: 0.0.0.0; when sharing "
+            "a proxy or WebUI host/port pair, an omitted host inherits that surface's host)"
+        ),
+    )
+    serve.add_argument(
+        "--bridge-port",
+        type=int,
+        default=None,
+        help=(
+            "bridge WebSocket bind port (default: the proxy port, environment: "
+            "LLMPROXY_BRIDGE_PORT; the flag overrides the environment); when "
+            "the bind host and port match another surface, shares that listener"
+        ),
+    )
+    serve.add_argument(
+        "--allowed-hostname",
+        "--allowed-hostnames",
+        dest="allowed_hostnames",
+        action="append",
+        default=None,
+        metavar="HOSTNAME",
+        help=(
+            "accept only this exact Host header hostname (repeatable or "
+            "comma-separated in LLMPROXY_ALLOWED_HOSTNAMES); empty = allow all"
+        ),
+    )
+    serve.add_argument(
+        "--allowed-ip",
+        "--allowed-ips",
+        dest="allowed_ips",
+        action="append",
+        default=None,
+        metavar="IP",
+        help=(
+            "accept only this exact client IP address (repeatable or "
+            "comma-separated in LLMPROXY_ALLOWED_IPS); empty = allow all"
         ),
     )
     serve.set_defaults(func=_cmd_serve)

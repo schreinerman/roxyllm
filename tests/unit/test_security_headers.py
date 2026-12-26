@@ -24,6 +24,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from roxyllm.proxy.bridge_server import create_bridge_app
 from roxyllm.proxy.security_headers import SECURITY_HEADERS
 from roxyllm.proxy.server import create_app
 from roxyllm.proxy.webserver import create_web_app
@@ -93,4 +94,18 @@ def test_headers_on_proxy_401_with_www_authenticate(environment):
     response = environment.full.get("/v1/models")
     assert response.status_code == 401
     assert response.headers.get("www-authenticate") == "Bearer"
+    _assert_security_headers(response)
+
+
+@pytest.mark.parametrize("factory", [create_app, create_web_app, create_bridge_app])
+def test_security_headers_on_allowlist_rejection(tmp_path: Path, factory) -> None:
+    app = factory(
+        config=ConfigStore(directory=tmp_path),
+        secrets=SecretsStore(directory=tmp_path),
+        allowed_hostnames=("allowed.example",),
+    )
+
+    response = TestClient(app).get("/health", headers={"host": "other.example"})
+
+    assert response.status_code == 403
     _assert_security_headers(response)

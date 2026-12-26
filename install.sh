@@ -36,14 +36,17 @@ fi
 "$VENV_PY" -m pip install --disable-pip-version-check -r requirements.txt -r requirements-dev.txt
 "$VENV_PY" -m pip install --disable-pip-version-check -e .
 
-# --- 3b. Optional OpenCode skill integration (Task #0072) ---------------------
-# OpenCode discovers skills below its global configuration directory. Do not
-# edit opencode.json or require OpenCode for the core RoxyLLM installation.
+# --- 3b. Optional OpenCode skill and plugin integration (Tasks #0072/#0073) ---
+# OpenCode discovers skills and immediate plugin package directories below its
+# global configuration directory. Do not edit opencode.json or require OpenCode
+# for the core RoxyLLM installation.
 if command -v opencode >/dev/null 2>&1; then
   "$VENV_PY" -m roxyllm.opencode_skill install-skills \
     || echo "WARN: OpenCode skill installation failed - core installation continues." >&2
+  "$VENV_PY" -m roxyllm.cli opencode install-plugin \
+    || echo "WARN: OpenCode plugin installation failed - core installation continues." >&2
 else
-  echo "OpenCode not found - skipping OpenCode skill installation."
+  echo "OpenCode not found - skipping OpenCode skill and plugin installation."
 fi
 
 # --- 4. Security pre-push hook (governance STD-006) ---------------------------

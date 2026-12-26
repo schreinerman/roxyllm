@@ -1,0 +1,14 @@
+{
+  "name": "roxyllm-opencode-plugin",
+  "version": "0.3.1",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./tui": "./tui.js",
+    "./rpc": "./rpc.js"
+  },
+  "dependencies": {
+    "@opencode/plugin": "2.3.0"
+  }
+}

@@ -116,31 +116,64 @@ revoke it and create a new one (`roxyllm proxy key revoke <key_id>`).
 
 ## 5 Start the Server
 
+`serve` runs the proxy, WebUI and bridge surfaces in one process. Each surface
+has an independent bind host and port; the default bind host is `0.0.0.0`.
+Local defaults are:
+
+| Surface | Host flag | Port flag | Port environment | Local default |
+|---|---|---|---|---|
+| Proxy (clients) | `--host` | `--port` | `LLMPROXY_PORT` | `0.0.0.0:8000` |
+| WebUI (operators) | `--web-host` | `--web-port` | `LLMPROXY_WEB_PORT` | `0.0.0.0:80` |
+| Bridge | `--bridge-host` | `--bridge-port` | `LLMPROXY_BRIDGE_PORT` | `0.0.0.0`; port defaults to the proxy port |
+
 ```bash
-# Default: proxy on 127.0.0.1:8000, Web UI on 127.0.0.1:80
+# Default: proxy :8000, WebUI :80; the bridge shares the proxy listener
 roxyllm proxy serve
 
-# Use a non-privileged Web UI port:
+# Independent WebUI on a non-privileged port; the bridge still shares proxy
 roxyllm proxy serve --port 8000 --web-port 8080
 
-# Shared-port mode (one server, Web UI at /webui):
-roxyllm proxy serve --port 8000 --web-port 8000
+# All three surfaces share one listener when the final hosts match
+roxyllm proxy serve --port 8000 --web-port 8000 --bridge-port 8000
 
-# Or choose different bind addresses:
-roxyllm proxy serve --host 0.0.0.0 --port 8000 --web-host 0.0.0.0 --web-port 8080
+# Three independent listeners
+roxyllm proxy serve --host 0.0.0.0 --web-host 0.0.0.0 --bridge-host 0.0.0.0 \
+  --port 8000 --web-port 8080 --bridge-port 8001
+
+# Environment ports; CLI port flags take precedence when present
+LLMPROXY_PORT=8000 LLMPROXY_WEB_PORT=8080 LLMPROXY_BRIDGE_PORT=8001 \
+  roxyllm proxy serve
 ```
 
-- Proxy (client endpoints) on `127.0.0.1:8000`, Web UI on `127.0.0.1:8080` in
-  the second example.
-- Defaults: proxy port `8000`, Web UI port `80` (binding port 80 needs
-  root/admin rights - use `--web-port 8080` otherwise). Both ports can be
-  assigned in an environment file instead of the command line:
-  `LLMPROXY_PORT` (proxy) and `LLMPROXY_WEB_PORT` (web interface); the CLI
-  flags override (Task #0035).
-- Equal `--port`/`--web-port` runs ONE server (shared-port mode); the Web UI
-  is then served at `/webui` and `/` + `/ui` forward there.
-- Open `http://127.0.0.1:8080/` in a browser and log in with the management
-  token to configure everything through the Web UI (see step 6).
+- Use `--host 127.0.0.1`, `--web-host 127.0.0.1` or `--bridge-host 127.0.0.1`
+  to restrict an individual surface to loopback. Binding port 80 may need
+  root/admin rights; use `--web-port 8080` otherwise.
+- An omitted WebUI or bridge host inherits the host of a surface with a
+  matching port; an explicit host always wins. Surfaces share a listener only
+  when BOTH final bind host and port match. Equal numeric ports on different
+  hosts remain independent. Listeners in one process share stores, the bridge
+  registry and activity tracking.
+- When proxy and WebUI share a listener, the Web UI is served at `/webui` and
+  `/` + `/ui` forward there (307). On an independent WebUI listener, `/` and
+  `/ui` serve the page and `/webui` forwards to `/`.
+- `WS /bridge` exists only on a listener that includes the bridge surface. A
+  dedicated bridge listener must be reachable by bridge clients. The
+  bridge-creation response's `bridge_url` is an HTTP listener URL, not a
+  `ws://` or `wss://` URL. Shared management/bridge listeners reuse the request
+  origin; dedicated listeners use their configured port and explicit bind host,
+  with wildcard binds falling back to the request hostname. The WebUI prefers
+  it and uses a same-origin fallback when it is null. The bridge CLI converts
+  the scheme and appends `/bridge`.
+- Optional exact allowlists use repeatable `--allowed-hostname` /
+  `--allowed-ip` options or comma-separated `LLMPROXY_ALLOWED_HOSTNAMES` /
+  `LLMPROXY_ALLOWED_IPS`; CLI options take precedence. Hostnames are matched
+  case-insensitively after removing a port or trailing dot, and client IPs are
+  normalized as IP addresses. Empty or unset lists allow all; when both lists
+  are present they are ANDed. Rejected HTTP requests answer **403** and
+  rejected WebSockets close with application code **4403**.
+
+Open `http://127.0.0.1:8080/` in the second example and log in with the
+management token to configure everything through the Web UI (see step 6).
 
 Stop with Ctrl-C; data persists in `LLMPROXY_DATA_DIR` (default
 `~/.llmproxy`, files `config.json` + `secrets.json`).

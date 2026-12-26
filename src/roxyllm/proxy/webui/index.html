@@ -901,10 +901,10 @@ function renderBridges() {
 function showCreatedBridge(created) {
   const panel = $("bridge-created");
   panel.hidden = false;
-  // Ready-to-copy CLI command (Task #0031 spec): the proxy URL is taken
-  // from the page origin (the UI is served by the proxy itself), the local
-  // provider URL stays a placeholder the operator replaces.
-  const proxyUrl = location.protocol + "//" + location.host;
+  // Ready-to-copy CLI command (Task #0031 spec): use the bridge URL
+  // supplied by the management API when a dedicated bridge port is configured.
+  // Direct app-factory use keeps the legacy same-origin fallback.
+  const proxyUrl = created.bridge_url || (location.protocol + "//" + location.host);
   const command = "roxyllm bridge -u " + proxyUrl +
     " --token-env ROXYLLM_BRIDGE_TOKEN -p <local-provider-url>";
   panel.innerHTML =

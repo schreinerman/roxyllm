@@ -1,6 +1,7 @@
 # CRA Risk Assessment - RoxyLLM
 
 > Task #0064 refresh (2026-12-25), per EU CRA Art. 13(3) and BeST `cyber-resilience-act.md` sections 6 and 10. Governance: P-003 (secure by design).
+> Task #0079 architecture refresh (2026-12-26) records the listener and network-allowlist controls (ADR-0008).
 > Companion documents: `threat-model.md`, `risk-register.md`, `annex1-justification.md`, and `cra-compliance-check.md`.
 >
 > This is a technical risk-assessment draft, not a legal compliance determination or a release approval.
@@ -9,7 +10,10 @@
 
 RoxyLLM is a self-hosted reverse proxy in front of heterogeneous LLM providers (oMLX, ollama, mtplx, vmlx, llama.cpp, lm-studio, vLLM, and local providers reached through an outbound WebSocket bridge). Clients authenticate with proxy keys mapped to accounts; the proxy forwards requests with registered provider credentials and exports `openconfig.json` client configurations. Operators configure it through a Web UI, management API, or CLI.
 
-- **Deployment model**: self-hosted, single process, optionally two ports (proxy surface and web interface); local Python, Docker Compose configuration, or source. No manufacturer-operated cloud back-end.
+- **Deployment model**: self-hosted, single process with one to three listeners for the WebUI, proxy and bridge surfaces; local Python, Docker Compose configuration, or source. No manufacturer-operated cloud back-end.
+- **Listener topology**: surfaces share a listener only when the complete bind host and port pair matches; equal numeric ports on different hosts remain independent. The default bind host is `0.0.0.0`, and a dedicated bridge listener must be reachable and published unless it shares the exact host+port pair with another surface.
+- **Network boundary**: optional exact normalized hostname and client-IP allowlists apply to every listener; client IPs are matched against the ASGI client address. Empty lists allow all; rejected HTTP requests return 403 and rejected WebSocket connections close with 4403. Security headers are outside the allowlist middleware and remain on HTTP 403 responses.
+- **Bridge placement**: `WS /bridge` is present only on the listener assigned to the bridge surface, either shared with the proxy/WebUI or dedicated. The bridge client still dials out; a dedicated server-side listener does not open an inbound path into the local provider network.
 - **Users**: technically skilled operators (B2B/professional) and their API clients.
 - **Trust model**: single-tenant; the operator is the trust root (existing risk R-007). Prompts pass through to the chosen provider, and activity fingerprints are derived from request metadata; owner privacy review remains required.
 
@@ -52,6 +56,8 @@ The existing CVSS-scored register contains R-001 through R-010. Its previous dis
 
 Seven additional static-review observations, S-001 through S-007, are recorded in `risk-register.md` and `/workspace/project/agent-memory/tasks/logs/0064/static-review.md`. They are **unscored and not exploit-verified** and require owner triage. They are not included in the distribution above.
 
+The Task #0079 architecture refresh does not re-score the existing register; the listener and deployment review is recorded in `risk-register.md`.
+
 No new exploit-verified Critical or High finding was established by this local scan set. That statement is not a release approval: exact-release scope, hosted pipelines, DAST/pentest, compose builds, artifact signing, and the unsigned DoC remain open.
 
 ## 5. Annex I mapping
@@ -60,6 +66,7 @@ Requirement-by-requirement status and evidence are in `annex1-justification.md`.
 
 - SBOM coverage and validation remain partial because the Trivy reference SBOM and pip-audit inventory serve different purposes and Trivy reports no `Results` for the pip-audit-generated SBOMs.
 - Documentation routes were an attack-surface gap in the Task #0064 baseline. Task #0066 disables `/openapi.json`, `/docs`, `/docs/oauth2-redirect`, and `/redoc` in both app factories; the earlier gap is closed, while the other risks and release checks remain open.
+- Task #0079 adds configurable listener placement and optional network allowlists. These controls limit exposure, but the `0.0.0.0` default and empty allow-all lists require deployment review; a dedicated bridge listener must be published unless shared. This refresh does not assign a new CVSS score or make a legal compliance determination.
 - DAST/pentest, hosted pipeline verification, compose builds, artifact signing, and the DoC remain open.
 - Existing accepted risks for rate limiting and persistent audit logging remain documented; this run did not newly accept them.
 
@@ -73,4 +80,4 @@ Requirement-by-requirement status and evidence are in `annex1-justification.md`.
 
 ## 7. Review triggers
 
-Re-assess on: architecture change, new credential class, exposure beyond the LAN, multi-operator support, monetisation, a new CVE affecting a pinned dependency, completion of Task #0057 release-scope decisions, or owner triage of S-001 through S-007.
+Re-assess on: architecture or listener/allowlist configuration change, new credential class, exposure beyond the LAN, multi-operator support, monetisation, a new CVE affecting a pinned dependency, completion of Task #0057 release-scope decisions, or owner triage of S-001 through S-007. For Task #0079, confirm that every dedicated listener is intentionally reachable/published and that allowlist defaults match the deployment trust boundary.

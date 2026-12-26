@@ -92,6 +92,19 @@ def test_cli_installs_skills_under_xdg_config_home(
     assert "installed OpenCode skill" in capsys.readouterr().out
 
 
+def test_cli_uses_the_shared_explicit_config_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _allow_opencode(monkeypatch)
+    monkeypatch.setenv("OPENCODE_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setenv("OPENCODE_CONFIG", str(tmp_path / "overlay.json"))
+
+    assert roxyllm_cli.main(["opencode", "install-skills"]) == 0
+
+    for skill_id in SKILL_IDS:
+        assert (tmp_path / "skills" / skill_id / "SKILL.md").is_file()
+
+
 def test_cli_reports_when_opencode_is_missing(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
 ) -> None:

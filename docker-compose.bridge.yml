@@ -1,0 +1,16 @@
+# Optional Compose override for Task #0079 dedicated bridge publication.
+# This file is NOT loaded automatically. Start it explicitly together with
+# docker-compose.yml after setting LLMPROXY_BRIDGE_PORT and
+# LLMPROXY_BRIDGE_PUBLISH in the environment or .env.
+#
+# Example:
+#   LLMPROXY_BRIDGE_PORT=8001 LLMPROXY_BRIDGE_PUBLISH=8081 \
+#     docker compose -f docker-compose.yml -f docker-compose.bridge.yml up -d --build
+#
+# The base file keeps the default shared-port deployment without an extra
+# bridge mapping. This override appends one host -> container mapping; both
+# values are required so a missing setting cannot silently expose a port.
+services:
+  llmproxy:
+    ports:
+      - "${LLMPROXY_BRIDGE_PUBLISH:?set LLMPROXY_BRIDGE_PUBLISH in .env}:${LLMPROXY_BRIDGE_PORT:?set LLMPROXY_BRIDGE_PORT in .env}"

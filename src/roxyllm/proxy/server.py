@@ -42,18 +42,22 @@ Endpoints:
   WebSocket upgrade is not an HTTP operation, so the route is not part of
   the OpenAPI contract). Implemented in ``roxyllm/bridge/server.py``.
 
-Port separation (Task #0016): ``roxyllm serve`` runs the PROXY surface
-above on ``--port`` (default 8000) and the WEB INTERFACE (Web UI +
-``/api/v1`` management API + openconfig download pointing at the proxy
-port) on ``--web-port`` (default 80) - two servers in one process over
-one shared service container (``build_services``). Both ports can be
-assigned in an environment file (``LLMPROXY_PORT`` / ``LLMPROXY_WEB_PORT``,
-Task #0035). The web interface is
-built by ``roxyllm/proxy/webserver.py`` (``create_web_app``); this
-module's ``create_app`` builds the proxy surface (and, by default, the
-FULL surface for shared-port mode and single-process use). When both
-ports are equal, ``serve`` runs one ``create_app`` server: the Web UI is
-served at ``/webui`` and ``/`` / ``/ui`` forward there (Task #0035).
+Listener configuration (Task #0016, Task #0079): ``roxyllm serve`` can
+run the PROXY surface on ``--host``/``--port`` (default ``0.0.0.0:8000``),
+the WEB INTERFACE (Web UI + ``/api/v1`` management API + openconfig
+download pointing at the proxy port) on ``--web-host``/``--web-port``
+(default ``0.0.0.0:80``), and the BRIDGE surface on
+``--bridge-host``/``--bridge-port`` (default ``0.0.0.0`` and the proxy
+port). All three can be assigned through environment variables; CLI flags
+take precedence. Equal host/port pairs share one listener and app, while
+distinct pairs get independent listeners in one process over shared
+services (``build_services``). The web interface is built by
+``roxyllm/proxy/webserver.py`` (``create_web_app``), the bridge-only
+surface by ``roxyllm/proxy/bridge_server.py`` (``create_bridge_app``), and
+this module's ``create_app`` builds the proxy surface (and, by default,
+the FULL surface for shared-port mode and single-process use). When the
+proxy and WebUI share a listener, the Web UI is served at ``/webui`` and
+``/`` / ``/ui`` forward there (Task #0035).
 
 Authentication (REQ-003): every endpoint except ``/health`` requires the
 ``Authorization: Bearer <proxy key>`` header with a valid proxy key; the
@@ -68,6 +72,7 @@ time, and the routes are closures over the app services.
 """
 
 import json
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Annotated, Callable
 
@@ -94,6 +99,7 @@ from roxyllm.proxy.activity import ClientActivityTracker
 from roxyllm.proxy.forwarding import ForwardingError, RequestForwarder
 from roxyllm.proxy.management import ManagementAuth, build_management_router
 from roxyllm.proxy.model_views import client_model_views, default_client_model
+from roxyllm.proxy.network import NetworkAllowlistMiddleware
 from roxyllm.proxy.openconfig import build_openconfig
 from roxyllm.proxy.security_headers import SecurityHeadersMiddleware
 from roxyllm.proxy.security_txt import build_security_txt_router
@@ -129,14 +135,14 @@ class ApiKeyRotated(BaseModel):
 class AppServices:
     """The shared service objects behind the HTTP surfaces (Task #0016).
 
-    ``create_app`` (proxy surface) and ``create_web_app`` (web interface,
-    ``roxyllm/proxy/webserver.py``) build their routes over ONE instance
-    of this container, so a split-port deployment (``serve --port`` +
-    ``--web-port``) shares the stores, the discovery/forwarding services
-    and the LIVE bridge connections between the two servers of the same
-    process - e.g. a bridge token created through the web interface is
-    immediately usable on the proxy port, and bridge provider scans see
-    the live bridge connections.
+    ``create_app`` (proxy surface), ``create_web_app`` (web interface,
+    ``roxyllm/proxy/webserver.py``) and ``create_bridge_app`` (bridge-only
+    surface) build their routes over ONE instance of this container, so a
+    multi-listener deployment shares the stores, the discovery/forwarding
+    services and the LIVE bridge connections between all listeners of the
+    same process - e.g. a bridge token created through the web interface
+    is immediately usable on the proxy listener, and bridge provider scans
+    see the live bridge connections.
     """
 
     config: ConfigStore
@@ -148,8 +154,8 @@ class AppServices:
     bridge_registry: BridgeRegistry
     bridge_service: BridgeService
     #: Live client activity per proxy key token endpoint (Task #0020).
-    #: Shared between both surfaces of a split-port deployment so the
-    #: status page (web interface) sees the clients of the proxy port.
+    #: Shared between all surfaces of a multi-listener deployment so the
+    #: status page (web interface) sees the clients of the proxy listener.
     activity: ClientActivityTracker
 
 
@@ -162,15 +168,15 @@ def build_services(
     bridge_registry: BridgeRegistry | None = None,
     activity: ClientActivityTracker | None = None,
 ) -> AppServices:
-    """Build the service container shared by the proxy and web surfaces.
+    """Build the service container shared by all HTTP surfaces.
 
     Stores default to the data directory (``LLMPROXY_DATA_DIR``);
     ``client_factory`` is injectable for tests (stub providers);
-    ``bridge_registry`` is injectable so both surfaces of a split-port
-    deployment share one live-connection registry (Task #0016);
-    ``activity`` is injectable so both surfaces share one client
-    activity tracker (Task #0020 - the web interface's status page shows
-    the clients of the proxy port).
+    ``bridge_registry`` is injectable so all listeners of a multi-listener
+    deployment share one live-connection registry (Task #0016 and #0079);
+    ``activity`` is injectable so all surfaces share one client activity
+    tracker (Task #0020 - the web interface's status page shows the clients
+    of the proxy listener).
     """
     config = config if config is not None else ConfigStore()
     secrets = secrets if secrets is not None else SecretsStore()
@@ -225,10 +231,16 @@ def create_app(
     client_factory: Callable[[], httpx.Client] | None = None,
     management_token: str | None = None,
     bridge_hello_timeout: float = HELLO_TIMEOUT,
+    bridge_port: int | None = None,
+    bridge_host: str | None = None,
+    bridge_shared: bool | None = None,
     bridge_registry: BridgeRegistry | None = None,
     activity: ClientActivityTracker | None = None,
     management: bool = True,
     webui: bool = True,
+    bridge: bool = True,
+    allowed_hostnames: Iterable[str] | str | None = None,
+    allowed_ips: Iterable[str] | str | None = None,
 ) -> FastAPI:
     """Build the roxyllm FastAPI app.
 
@@ -243,12 +255,12 @@ def create_app(
 
     Task #0016 (port separation): ``management=False, webui=False``
     builds the PROXY surface only (client endpoints + bridge); the web
-    interface (Web UI + ``/api/v1``) then runs on its own port via
+    interface (Web UI + ``/api/v1``) then runs on its own listener via
     ``roxyllm.proxy.webserver.create_web_app``. ``bridge_registry``
     injects a shared live-connection registry. The defaults keep the
-    FULL surface on one app - shared-port mode (``--web-port`` ==
-    ``--port``, Web UI additionally at ``/webui``) and single-process
-    use keep working unchanged.
+    FULL surface on one app - shared-port mode (same bind host and
+    ``--web-port`` == ``--port``, Web UI additionally at ``/webui``) and
+    single-process use keep working unchanged.
     """
     services = build_services(
         config=config,
@@ -291,6 +303,13 @@ def create_app(
     # Security response headers on EVERY response (Task #0039,
     # BeST security.md section 8; values tuned for the self-contained
     # Web UI page - see roxyllm/proxy/security_headers.py).
+    # Starlette wraps middleware in reverse registration order. Register the
+    # allowlist first so the security headers also cover its 403 responses.
+    app.add_middleware(
+        NetworkAllowlistMiddleware,
+        allowed_hostnames=allowed_hostnames,
+        allowed_ips=allowed_ips,
+    )
     app.add_middleware(SecurityHeadersMiddleware)
 
     # RFC 9116 security.txt from the operator-supplied LLMPROXY_SECURITY_*
@@ -483,7 +502,7 @@ def create_app(
     # Management API for the Web UI (REQ-006, Task #0011): operators
     # authenticate with the management token, never with client proxy keys.
     # Task #0016: skipped in the proxy-only surface (management=False);
-    # the web interface then serves /api/v1 on its own port.
+    # the web interface then serves /api/v1 on its own listener.
     if management:
         app.include_router(
             build_management_router(
@@ -497,18 +516,22 @@ def create_app(
                 bridge_registry=bridge_registry,
                 client_factory=client_factory,
                 activity=activity,
+                bridge_port=bridge_port,
+                bridge_host=bridge_host,
+                bridge_shared=bridge_shared,
             )
         )
 
     # Provider bridge (Task #0015): the WS /bridge endpoint a running
     # roxyllm bridge CLI connects to with its bridge token.
-    app.include_router(
-        build_bridge_router(
-            bridge_service=bridge_service,
-            bridge_registry=bridge_registry,
-            hello_timeout=bridge_hello_timeout,
+    if bridge:
+        app.include_router(
+            build_bridge_router(
+                bridge_service=bridge_service,
+                bridge_registry=bridge_registry,
+                hello_timeout=bridge_hello_timeout,
+            )
         )
-    )
     # Test/inspection access to the live bridge state (in memory, no
     # secret material - the registry holds connections, never tokens).
     app.state.bridge_registry = bridge_registry
@@ -517,7 +540,7 @@ def create_app(
     # Web UI shell (REQ-006, Task #0012): all configuration data flows
     # through the authenticated /api/v1 API. Task #0016: skipped in the
     # proxy-only surface (webui=False); the web interface serves /, /ui
-    # and /webui on its own port. Task #0035 (port routing): the full
+    # and /webui on its own listener. Task #0035 (port routing): the full
     # surface IS shared-port mode - the Web UI lives at /webui and / and
     # /ui forward there (the root namespace belongs to the proxy).
     if webui:

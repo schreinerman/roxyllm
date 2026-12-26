@@ -26,43 +26,62 @@ info:
     NAT/firewalls into the proxy: the /api/v1/bridges endpoints manage
     bridge tokens (hash-only storage, one-time delivery like proxy keys).
     A running bridge connects OUTBOUND to the proxy over a WebSocket at
-    ``/bridge`` (wss:// when the proxy URL is https - the channel is
-    encrypted in transit); the WebSocket upgrade is not an HTTP operation
-    and therefore cannot be described by OpenAPI paths - its message
-    protocol is documented in ``src/roxyllm/bridge/server.py``. The
-    bridge registers the local provider as a first-class ``bridge``
-    provider; requests to it are relayed through the bridge connection
-    (a proxy key of an account that selects the provider reaches the
-    local provider; an offline bridge answers 503).
-    Task #0016 (port separation): ``roxyllm proxy serve`` runs the two
-    surfaces on DIFFERENT ports - the PROXY surface (client endpoints)
-    on ``--port`` (default 8000) and the WEB INTERFACE (Web UI +
-    /api/v1 management API) on ``--web-port`` (default 80). Both ports
-    can be assigned in an environment file (LLMPROXY_PORT /
-    LLMPROXY_WEB_PORT; CLI flags override - Task #0035). When both
-    ports are equal, ONE server serves the full surface (shared-port
-    mode): the Web UI lives at its dedicated /webui location and / and
-    /ui FORWARD there (Task #0035 - the root namespace belongs to the
-    proxy surface). On the web interface of a split-port deployment
-    /webui forwards back to /. This contract describes the union of
-    both surfaces: /health and /openconfig.json are served by BOTH
-    ports - the web interface's openconfig export points its
-    ``baseURL`` at the proxy port, so clients are never pointed at the
-    web port.
+    ``/bridge`` (wss:// when the listener URL is https - the channel is
+    encrypted in transit). The bridge client dials out, but a dedicated
+    server-side bridge listener must still be reachable (and, in Docker,
+    published) unless it shares an already reachable listener. The
+    WebSocket upgrade is not an HTTP operation and therefore cannot be
+    described by OpenAPI paths - its message protocol is documented in
+    ``src/roxyllm/bridge/server.py``. ``WS /bridge`` is registered only on
+    a listener whose final bind host and port include the bridge surface;
+    it is absent from proxy-only and WebUI-only listeners. The bridge
+    registers the local provider as a first-class ``bridge`` provider;
+    requests to it are relayed through the bridge connection (a proxy key
+    of an account that selects the provider reaches the local provider; an
+    offline bridge answers 503).
+    Task #0079 (configurable listeners): ``roxyllm proxy serve`` runs the
+    PROXY, WEB INTERFACE and BRIDGE surfaces with independent bind hosts
+    and ports. The default bind host is 0.0.0.0. Local defaults are proxy
+    port 8000, WebUI port 80, and bridge port equal to the proxy port.
+    Host flags --host/--web-host/--bridge-host select bind addresses. Port
+    flags --port/--web-port/--bridge-port override the port environment
+    variables LLMPROXY_PORT, LLMPROXY_WEB_PORT and LLMPROXY_BRIDGE_PORT. An omitted
+    WebUI/bridge host inherits the host of a surface with a matching port;
+    an explicit host always wins. Listeners share only when BOTH final bind
+    host and port match; equal numeric ports on different hosts remain
+    independent. Optional exact allowlists normalize Host-header hostnames
+    (case, port and trailing dot) and client IP addresses. Empty lists allow
+    all; when both lists are present they are ANDed. Rejected HTTP requests,
+    including /health, answer 403 and rejected WebSockets close with
+    application code 4403. The bridge-creation response's ``bridge_url`` is
+    an HTTP listener URL. Shared management/bridge listeners reuse the request
+    origin; dedicated listeners use their configured port and explicit bind
+    host, with wildcard binds falling back to the request hostname. The WebUI
+    prefers it and retains a same-origin fallback when it is null. When
+    proxy and WebUI share a listener, the Web UI lives at /webui and / and
+    /ui FORWARD there (Task #0035). On an independent WebUI listener
+    /webui forwards back to /. This contract describes the union of the
+    HTTP surfaces: /health and /openconfig.json are served by proxy and
+    WebUI listeners; the WebUI openconfig export points its ``baseURL`` at
+    the proxy listener.
 servers:
   - url: http://127.0.0.1:8000
     description: >
       Proxy surface - client endpoints /v1/models, /v1/chat/completions,
-      /openconfig.json, /health (and WS /bridge, not an HTTP operation).
-      roxyllm proxy serve --host/--port (defaults 127.0.0.1:8000,
-      environment LLMPROXY_PORT). In shared-port mode (Task #0035) the
-      Web UI additionally lives at /webui on this port.
+      /openconfig.json and /health. WS /bridge is present only when the
+      bridge surface shares this exact bind host/port listener; it is not
+      an HTTP operation. Example URL; the default bind address is
+      0.0.0.0:8000 (roxyllm proxy serve --host/--port, environment
+      LLMPROXY_PORT). When proxy and WebUI share a host/port pair, the Web
+      UI additionally lives at /webui on this listener (Task #0035).
   - url: http://127.0.0.1:80
     description: >
       Web interface - operator endpoints: Web UI at / and /ui (/webui
       forwards to / - Task #0035), the /api/v1 management API, /health
-      and /openconfig.json. roxyllm proxy serve --web-host/--web-port
-      (defaults 127.0.0.1:80, environment LLMPROXY_WEB_PORT).
+      and /openconfig.json. Example URL; the default bind address is
+      0.0.0.0:80 (roxyllm proxy serve --web-host/--web-port, environment
+      LLMPROXY_WEB_PORT). The bridge can share this listener or use its
+      own --bridge-host/--bridge-port listener.
 paths:
   /health:
     get:
@@ -85,14 +104,15 @@ paths:
       operationId: getWebUiRoot
       summary: "Root: Web UI forward (shared-port) / Web UI shell (web interface)"
       description: >
-        Task #0035 (port routing): in SHARED-PORT mode (--web-port ==
-        --port, the full create_app surface) the root does NOT serve the
+        Task #0035 (port routing): in SHARED-PORT mode (matching proxy
+        and WebUI bind host/port pairs, the full create_app surface) the
+        root does NOT serve the
         Web UI - the root namespace belongs to the proxy surface. GET /
         answers 307 and forwards to /webui with a RELATIVE Location
         ("webui"), so the forward survives a path-prefixing proxy such
         as the MAInu Server preview prefix (the task board opens a
         preview at its base URL - REQ-007, Task #0013). On the WEB
-        INTERFACE of a split-port deployment this path serves the
+        INTERFACE of an independent-listener deployment this path serves the
         self-contained Web UI shell (200). No credentials in either
         case: a redirect carries no data and the shell is static
         (HARD-002). Fixed forward targets only - no open redirect.
@@ -107,7 +127,7 @@ paths:
                 type: string
         "200":
           description: >
-            Web interface (split-port mode): the Web UI page.
+            Web interface (independent listener): the Web UI page.
           content:
             text/html:
               schema:
@@ -120,7 +140,7 @@ paths:
         The original Web UI location (Task #0012). Task #0035: in
         SHARED-PORT mode /ui forwards (307, relative Location "webui")
         to the dedicated /webui location; on the WEB INTERFACE of a
-        split-port deployment it keeps serving the single self-contained
+        independent-listener deployment it keeps serving the single self-contained
         Web UI page (HTML + vanilla JS, no framework, no external
         assets) that the operator uses to configure the proxy. The page
         itself carries NO configuration data: every read and write goes
@@ -140,7 +160,7 @@ paths:
                 type: string
         "200":
           description: >
-            Web interface (split-port mode): the Web UI page.
+            Web interface (independent listener): the Web UI page.
           content:
             text/html:
               schema:
@@ -151,10 +171,11 @@ paths:
       summary: "Web UI location: shell (shared-port) / forward to / (web interface)"
       description: >
         The dedicated Web UI location of shared-port mode (Task #0016,
-        Task #0035): when proxy and web interface share one port
-        (--web-port == --port), the Web UI is served HERE (200) while
-        / and /ui forward to it. On the WEB INTERFACE of a split-port
-        deployment the UI already lives at /, so /webui forwards back to
+        Task #0035): when proxy and web interface share one bind host/port
+        pair (both host and --web-port == --port match), the Web UI is
+        served HERE (200) while / and /ui forward to it. On the WEB
+        INTERFACE of an independent-
+        listener deployment the UI already lives at /, so /webui forwards back to
         the root (307, Location "/"). Same security class as /ui:
         static shell without data / a data-free redirect, no
         credentials needed (HARD-002).
@@ -168,7 +189,7 @@ paths:
                 type: string
         "307":
           description: >
-            Web interface (split-port mode): forward to the root /.
+            Web interface (independent listener): forward to the root /.
           headers:
             Location:
               description: Forward target ("/").
@@ -407,7 +428,7 @@ paths:
         accepted by current opencode) and the V2-native ``providers``
         block (the successor key of the latest opencode schema, with
         ``package``/``settings``/``modelID``), so every opencode version
-        recognizes the exported providers. Served by the proxy port AND
+        recognizes the exported providers. Served by the proxy listener AND
         by the web interface (Task #0016): the web interface copy points
         the baseURL at the PROXY port, so a client that downloads the
         export through the Web UI is configured against the proxy.
@@ -1572,6 +1593,21 @@ components:
                 The plaintext token - delivered EXACTLY ONCE in this
                 response (one-time delivery, Task #0015). Only the SHA-256
                 hash is stored; the token is never shown again (HARD-003).
+            bridge_url:
+              type: [string, "null"]
+              description: >
+                HTTP listener URL of the configured bridge surface (Task
+                #0079). Shared management/bridge listeners reuse the request
+                origin; dedicated listeners use their configured port and
+                explicit bind host, with wildcard binds falling back to the
+                request hostname. It is not a ws:// or wss:// URL and does not
+                append /bridge; the bridge CLI derives that WebSocket URL. Null
+                when the app factory was not given a bridge port; the WebUI then
+                keeps its same-origin fallback. The WebUI prefers this
+                server-supplied HTTP URL for the bridge command. A dedicated
+                listener must be reachable or published unless it shares an
+                existing listener. The URL uses the listener port, not a
+                Docker host-published port.
     StatusSnapshot:
       type: object
       description: >

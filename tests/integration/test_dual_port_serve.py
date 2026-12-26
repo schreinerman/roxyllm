@@ -17,6 +17,8 @@ Proves the CLI end to end:
 
 from __future__ import annotations
 
+import asyncio
+import json
 import os
 import signal
 import socket
@@ -50,10 +52,22 @@ def _free_port() -> int:
         return sock.getsockname()[1]
 
 
-def _status(url: str) -> int:
+def _free_ports(count: int) -> list[int]:
+    ports = []
+    while len(ports) < count:
+        port = _free_port()
+        if port not in ports:
+            ports.append(port)
+    return ports
+
+
+def _status(url: str, host: str | None = None) -> int:
     """HTTP status of url, or -1 when nothing answers (connection error)."""
+    request = urllib.request.Request(
+        url, headers={"Host": host} if host is not None else {}
+    )
     try:
-        with urllib.request.urlopen(url, timeout=3) as resp:
+        with urllib.request.urlopen(request, timeout=3) as resp:
             return resp.status
     except urllib.error.HTTPError as exc:
         return exc.code
@@ -83,13 +97,56 @@ def _nofollow(url: str) -> tuple[int, str | None]:
         return -1, None
 
 
-def _wait_health(port: int, timeout: float = 60.0) -> bool:
+def _wait_health(
+    port: int,
+    timeout: float = 60.0,
+    host: str | None = None,
+    address: str = "127.0.0.1",
+) -> bool:
     deadline = time.time() + timeout
     while time.time() < deadline:
-        if _status(f"http://127.0.0.1:{port}/health") == 200:
+        if _status(f"http://{address}:{port}/health", host=host) == 200:
             return True
         time.sleep(0.2)
     return False
+
+
+def _wait_status(
+    port: int, expected: int, host: str | None = None, timeout: float = 30.0
+) -> bool:
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if _status(f"http://127.0.0.1:{port}/health", host=host) == expected:
+            return True
+        time.sleep(0.2)
+    return False
+
+
+async def _bridge_close_code(
+    port: int, host: str | None = None, address: str = "127.0.0.1"
+) -> int:
+    from websockets.asyncio.client import connect
+    from websockets.exceptions import ConnectionClosed
+
+    # Use the URI host for the HTTP Host header and override only the TCP
+    # destination. Adding a second Host header with additional_headers would
+    # produce an invalid handshake (websockets appends header values).
+    uri_host = host or "127.0.0.1"
+    try:
+        async with connect(
+            # Local loopback test intentionally uses an unencrypted WebSocket.
+            # nosemgrep
+            f"ws://{uri_host}:{port}/bridge",
+            host=address,
+            port=port,
+            proxy=None,
+        ) as websocket:
+            await websocket.send("{}")
+            await websocket.recv()
+    except ConnectionClosed as exc:
+        close = getattr(exc, "rcvd", None) or getattr(exc, "rcvd_close", None)
+        return getattr(close, "code", None)
+    raise AssertionError("bridge did not close the connection")
 
 
 def _serve_env(tmp_path: Path, **overrides: str) -> dict[str, str]:
@@ -102,6 +159,9 @@ def _serve_env(tmp_path: Path, **overrides: str) -> dict[str, str]:
     # CLI-flag tests set their own ports, environment tests set these.
     env.pop("LLMPROXY_PORT", None)
     env.pop("LLMPROXY_WEB_PORT", None)
+    env.pop("LLMPROXY_BRIDGE_PORT", None)
+    env.pop("LLMPROXY_ALLOWED_HOSTNAMES", None)
+    env.pop("LLMPROXY_ALLOWED_IPS", None)
     env.update(overrides)
     return env
 
@@ -312,3 +372,285 @@ def test_default_ports_documented() -> None:
     assert "--web-port" in help_text
     assert "default: 80" in help_text
     assert "default: 8000" in help_text
+
+
+def test_three_distinct_ports_serve(tmp_path: Path) -> None:
+    proxy_port, web_port, bridge_port = _free_ports(3)
+    proc = _run_serve(
+        [
+            "--host", "127.0.0.1",
+            "--port", str(proxy_port),
+            "--web-host", "127.0.0.1",
+            "--web-port", str(web_port),
+            "--bridge-host", "127.0.0.1",
+            "--bridge-port", str(bridge_port),
+        ],
+        tmp_path,
+    )
+    try:
+        assert _wait_health(proxy_port), "proxy port did not come up"
+        assert _wait_health(web_port), "web port did not come up"
+        assert _wait_health(bridge_port), "bridge port did not come up"
+
+        assert _status(f"http://127.0.0.1:{proxy_port}/v1/models") == 401
+        assert _status(f"http://127.0.0.1:{proxy_port}/") == 404
+        assert _status(f"http://127.0.0.1:{proxy_port}/webui") == 404
+        assert _status(f"http://127.0.0.1:{web_port}/v1/models") == 404
+        with urllib.request.urlopen(
+            f"http://127.0.0.1:{web_port}/", timeout=5
+        ) as response:
+            assert response.status == 200
+        assert _status(f"http://127.0.0.1:{bridge_port}/v1/models") == 404
+        assert _status(f"http://127.0.0.1:{bridge_port}/") == 404
+        assert asyncio.run(_bridge_close_code(bridge_port)) == 4400
+    finally:
+        proc.send_signal(signal.SIGTERM)
+        proc.wait(timeout=30)
+
+
+def test_all_three_surfaces_share_one_port(tmp_path: Path) -> None:
+    port = _free_port()
+    proc = _run_serve(
+        [
+            "--host", "127.0.0.1",
+            "--port", str(port),
+            "--web-port", str(port),
+            "--bridge-port", str(port),
+        ],
+        tmp_path,
+    )
+    try:
+        assert _wait_health(port), "shared server did not come up"
+        assert _status(f"http://127.0.0.1:{port}/v1/models") == 401
+        assert _status(f"http://127.0.0.1:{port}/api/v1/providers") == 401
+        with urllib.request.urlopen(
+            f"http://127.0.0.1:{port}/webui", timeout=5
+        ) as response:
+            assert response.status == 200
+        assert asyncio.run(_bridge_close_code(port)) == 4400
+    finally:
+        proc.send_signal(signal.SIGTERM)
+        proc.wait(timeout=30)
+
+
+def test_network_allowlists_reject_real_http_requests(tmp_path: Path) -> None:
+    proxy_port, web_port, bridge_port = _free_ports(3)
+    proc = _run_serve(
+        [
+            "--host", "127.0.0.1",
+            "--port", str(proxy_port),
+            "--web-host", "127.0.0.1",
+            "--web-port", str(web_port),
+            "--bridge-host", "127.0.0.1",
+            "--bridge-port", str(bridge_port),
+            "--allowed-hostname", "allowed.example",
+            "--allowed-ip", "127.0.0.1",
+        ],
+        tmp_path,
+    )
+    try:
+        for port in (proxy_port, web_port, bridge_port):
+            assert _wait_health(port, host="allowed.example"), port
+            assert _status(
+                f"http://127.0.0.1:{port}/health", host="other.example"
+            ) == 403
+    finally:
+        proc.send_signal(signal.SIGTERM)
+        proc.wait(timeout=30)
+
+    port = _free_port()
+    proc = _run_serve(
+        [
+            "--host", "127.0.0.1",
+            "--port", str(port),
+            "--web-port", str(port),
+            "--bridge-port", str(port),
+            "--allowed-ip", "192.0.2.10",
+        ],
+        tmp_path,
+    )
+    try:
+        assert _wait_status(port, 403), "client IP was not rejected"
+    finally:
+        proc.send_signal(signal.SIGTERM)
+        proc.wait(timeout=30)
+
+
+@pytest.mark.parametrize("shared", ["proxy-web", "proxy-bridge", "web-bridge"])
+def test_pairwise_surface_ports_share_one_listener(
+    tmp_path: Path, shared: str
+) -> None:
+    proxy_port, web_port, bridge_port = _free_ports(3)
+    if shared == "proxy-web":
+        web_port = proxy_port
+    elif shared == "proxy-bridge":
+        bridge_port = proxy_port
+    else:
+        bridge_port = web_port
+    ports = {"proxy": proxy_port, "web": web_port, "bridge": bridge_port}
+    proc = _run_serve(
+        [
+            "--host", "127.0.0.1",
+            "--port", str(proxy_port),
+            "--web-host", "127.0.0.1",
+            "--web-port", str(web_port),
+            "--bridge-host", "127.0.0.1",
+            "--bridge-port", str(bridge_port),
+        ],
+        tmp_path,
+    )
+    try:
+        for port in set(ports.values()):
+            assert _wait_health(port), f"listener on {port} did not come up"
+
+        # Every pairwise configuration keeps the standalone proxy and WebUI
+        # surfaces on their own ports. Only the two named surfaces share a
+        # listener; the third surface remains available independently.
+        assert _status(f"http://127.0.0.1:{proxy_port}/v1/models") == 401
+        with urllib.request.urlopen(
+            f"http://127.0.0.1:{web_port}/", timeout=5
+        ) as response:
+            assert response.status == 200
+        assert asyncio.run(_bridge_close_code(ports["bridge"])) == 4400
+    finally:
+        proc.send_signal(signal.SIGTERM)
+        proc.wait(timeout=30)
+
+
+def test_equal_port_on_different_hosts_keeps_independent_surfaces(tmp_path: Path) -> None:
+    port = _free_port()
+    management_token = "task-0079-different-host-token"
+    env = _serve_env(tmp_path, LLMPROXY_MANAGEMENT_TOKEN=management_token)
+    proc = subprocess.Popen(
+        [
+            sys.executable, "-m", "roxyllm", "serve",
+            "--host", "127.0.0.1",
+            "--port", str(port),
+            "--web-host", "127.0.0.2",
+            "--web-port", str(port),
+            "--bridge-host", "127.0.0.1",
+            "--bridge-port", str(port),
+        ],
+        cwd=PROJECT_ROOT,
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        assert _wait_health(port, address="127.0.0.1"), "proxy listener did not come up"
+        assert _wait_health(port, address="127.0.0.2"), "web listener did not come up"
+
+        # The proxy and bridge share 127.0.0.1; the WebUI has its own app on
+        # 127.0.0.2 even though the numeric port is identical.
+        assert _status(f"http://127.0.0.1:{port}/v1/models") == 401
+        assert _status(f"http://127.0.0.1:{port}/") == 404
+        assert _status(f"http://127.0.0.2:{port}/v1/models") == 404
+        with urllib.request.urlopen(f"http://127.0.0.2:{port}/", timeout=5) as response:
+            assert response.status == 200
+        assert asyncio.run(_bridge_close_code(port, address="127.0.0.1")) == 4400
+
+        request = urllib.request.Request(
+            f"http://127.0.0.2:{port}/api/v1/bridges",
+            data=json.dumps({"label": "different-host"}).encode(),
+            headers={
+                "Authorization": f"Bearer {management_token}",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(request, timeout=5) as response:
+            assert response.status == 201
+            created = json.load(response)
+        assert created["bridge_url"] == f"http://127.0.0.1:{port}"
+    finally:
+        proc.send_signal(signal.SIGTERM)
+        proc.wait(timeout=30)
+
+
+def test_busy_bridge_port_fails_before_any_listener_starts(tmp_path: Path) -> None:
+    proxy_port, web_port = _free_ports(2)
+    busy = socket.socket()
+    busy.bind(("127.0.0.1", 0))
+    busy.listen(1)
+    bridge_port = busy.getsockname()[1]
+    try:
+        proc = _run_serve(
+            [
+                "--host", "127.0.0.1",
+                "--port", str(proxy_port),
+                "--web-host", "127.0.0.1",
+                "--web-port", str(web_port),
+                "--bridge-host", "127.0.0.1",
+                "--bridge-port", str(bridge_port),
+            ],
+            tmp_path,
+        )
+        deadline = time.time() + 30
+        while time.time() < deadline and proc.poll() is None:
+            time.sleep(0.2)
+        assert proc.poll() is not None, "serve kept running despite the busy bridge port"
+        assert proc.returncode == 1
+        assert _status(f"http://127.0.0.1:{proxy_port}/health") == -1
+        assert _status(f"http://127.0.0.1:{web_port}/health") == -1
+    finally:
+        busy.close()
+
+
+def test_real_websocket_allowlist_rejection_uses_close_4403(tmp_path: Path) -> None:
+    port = _free_port()
+    proc = _run_serve(
+        [
+            "--host", "127.0.0.1",
+            "--port", str(port),
+            "--web-port", str(port),
+            "--bridge-port", str(port),
+            "--allowed-hostname", "allowed.example",
+        ],
+        tmp_path,
+    )
+    try:
+        assert _wait_health(port, host="allowed.example")
+        assert asyncio.run(_bridge_close_code(port, host="other.example")) == 4403
+        assert asyncio.run(_bridge_close_code(port, host="allowed.example")) == 4400
+    finally:
+        proc.send_signal(signal.SIGTERM)
+        proc.wait(timeout=30)
+
+
+def test_management_api_returns_dedicated_bridge_url(tmp_path: Path) -> None:
+    proxy_port, web_port, bridge_port = _free_ports(3)
+    management_token = "task-0079-test-management-token"
+    env = _serve_env(tmp_path, LLMPROXY_MANAGEMENT_TOKEN=management_token)
+    proc = subprocess.Popen(
+        [
+            sys.executable, "-m", "roxyllm", "serve",
+            "--host", "127.0.0.1",
+            "--port", str(proxy_port),
+            "--web-host", "127.0.0.1",
+            "--web-port", str(web_port),
+            "--bridge-host", "127.0.0.1",
+            "--bridge-port", str(bridge_port),
+        ],
+        cwd=PROJECT_ROOT,
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        assert _wait_health(web_port), "web port did not come up"
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{web_port}/api/v1/bridges",
+            data=json.dumps({"label": "dedicated-port"}).encode(),
+            headers={
+                "Authorization": f"Bearer {management_token}",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(request, timeout=5) as response:
+            assert response.status == 201
+            created = json.load(response)
+        assert created["bridge_url"] == f"http://127.0.0.1:{bridge_port}"
+    finally:
+        proc.send_signal(signal.SIGTERM)
+        proc.wait(timeout=30)

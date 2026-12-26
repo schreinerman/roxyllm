@@ -1,4 +1,4 @@
-# RoxyLLM docker compose stack (Task #0014) - deployment on a test server.
+# RoxyLLM docker compose stack (Task #0014, Task #0079) - deployment on a test server.
 # Secrets (management token, ADR-0002) come ONLY from the environment or a
 # .env file next to this compose file - never from this file itself
 # (MAInu BeST docker.md, HARD-003 / REQ-100, STD-001).
@@ -19,14 +19,22 @@ services:
       # Fail fast with a clear message when the operator has not set a token;
       # without one every management request answers 401 (secure by default).
       LLMPROXY_MANAGEMENT_TOKEN: ${LLMPROXY_MANAGEMENT_TOKEN:?set LLMPROXY_MANAGEMENT_TOKEN in .env (see .env.example)}
-      # Task #0035: web interface port (roxyllm serve). Equal to the proxy
-      # port (8000) -> shared-port mode: the Web UI is served at /webui and
-      # / + /ui forward there. Set LLMPROXY_WEB_PORT to a DIFFERENT value in
-      # .env for split-port mode (Web UI on its own port) and publish that
-      # port in the ports list below.
+      # Task #0035/#0079: WebUI CONTAINER port. Equal to the proxy container
+      # port (8000) -> shared listener: the Web UI is served at /webui and
+      # / + /ui forward there. Set a DIFFERENT unprivileged value for an
+      # independent WebUI listener and publish it below.
       # NOTE: LLMPROXY_PORT is deliberately NOT passed into the container -
-      # it is the published HOST port; the container side stays 8000.
+      # it is the published HOST port; the container proxy side stays 8000.
       LLMPROXY_WEB_PORT: ${LLMPROXY_WEB_PORT:-8000}
+      # Task #0079: bridge CONTAINER port. Empty defaults to the proxy
+      # container port (8000), preserving the shared-listener default.
+      # For a dedicated bridge, also use docker-compose.bridge.yml to publish
+      # LLMPROXY_BRIDGE_PUBLISH (host) -> LLMPROXY_BRIDGE_PORT (container).
+      LLMPROXY_BRIDGE_PORT: ${LLMPROXY_BRIDGE_PORT:-8000}
+      # Optional exact Host-header hostname and client-IP allowlists.
+      # Empty values preserve the allow-all default (Task #0079).
+      LLMPROXY_ALLOWED_HOSTNAMES: ${LLMPROXY_ALLOWED_HOSTNAMES:-}
+      LLMPROXY_ALLOWED_IPS: ${LLMPROXY_ALLOWED_IPS:-}
       # Task #0040 (EU CRA Art. 13 / RFC 9116): the operator supplies the
       # fields of the security.txt served at /.well-known/security.txt
       # (alias /security.txt) through the .env file. LLMPROXY_SECURITY_CONTACT
@@ -55,7 +63,10 @@ services:
       # 80 itself (ip_unprivileged_port_start=1024) - port 80 is the HOST
       # mapping, the container web port stays unprivileged.
       # Shared-port mode (defaults): the mapping additionally publishes the
-      # shared app (UI at /webui) on host port LLMPROXY_WEB_PUBLISH.
+      # shared app (UI at /webui) on host port LLMPROXY_WEB_PUBLISH. One
+      # container listener can therefore have multiple host mappings. Keep
+      # all HOST publish values distinct; host and container ports are not
+      # interchangeable.
       - "${LLMPROXY_WEB_PUBLISH:-8080}:${LLMPROXY_WEB_PORT:-8000}"
     volumes:
       # Named volume for the persistent data dir (config.json + secrets.json).
@@ -64,7 +75,18 @@ services:
       - llmproxy-net
     healthcheck:
       # urlopen raises on any non-2xx/3xx status -> non-zero exit -> unhealthy.
-      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
+      # The explicit Host is 127.0.0.1 so a hostname allowlist can include
+      # the probe. Allowlists also protect /health: if LLMPROXY_ALLOWED_IPS
+      # excludes 127.0.0.1, override this healthcheck or include loopback in
+      # the allowlist; do not silently disable the network boundary.
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import urllib.request as u;
+          r=u.Request('http://127.0.0.1:8000/health', headers={'Host': '127.0.0.1'});
+          u.urlopen(r, timeout=4)
       interval: 30s
       timeout: 5s
       retries: 3

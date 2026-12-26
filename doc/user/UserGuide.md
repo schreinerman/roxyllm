@@ -26,7 +26,9 @@ mtplx, vmlx, llama.cpp, lm-studio, vllm, ...):
 - Ready-to-use client config - an authenticated `openconfig.json` download
   configures opencode (and other clients) in one step.
 - Local providers - machines behind NAT/firewall dial OUT to the proxy with
-  the `roxyllm bridge` CLI; no inbound port needed.
+  the `roxyllm bridge` CLI; the bridge machine needs no inbound port, while a
+  dedicated server-side bridge listener must still be reachable or published
+  unless it shares an existing listener.
 
 RoxyLLM performs no inference itself - it sits in front of providers you
 already run.
@@ -78,12 +80,13 @@ instructions; they are not needed for the current Git or wheel routes.
 
 ## 4 The Web UI
 
-The proxy serves a self-contained Web UI (no external assets, no build
-step):
+The proxy process serves a self-contained Web UI (no external assets, no build
+step) on its WebUI listener:
 
-- URL: `http://<host>:<web-port>/` (also `/ui`; in shared-port mode the UI
-  is served at `/webui` and `/` + `/ui` forward there - the Docker image
-  and the web preview use this mode; Task #0035).
+- URL: `http://<host>:<web-port>/` (also `/ui`; when proxy and WebUI share a
+  final bind host/port pair, the UI is served at `/webui` and `/` + `/ui`
+  forward there. On an independent WebUI listener, `/webui` forwards to `/`).
+  The Docker image and the web preview use the shared-listener mode by default.
 - Login: the **management token** (`LLMPROXY_MANAGEMENT_TOKEN`), kept in
   sessionStorage only. Without a configured token every management request
   answers 401 (secure by default).
@@ -159,14 +162,19 @@ roxyllm proxy key list                      # records only, no key material
 
 # 5. Serve:
 roxyllm proxy serve --port 8000 --web-port 8080
-#    defaults: proxy 127.0.0.1:8000, Web UI 127.0.0.1:80;
-#    equal --port/--web-port runs ONE server (shared-port mode: the Web UI
-#    is served at /webui, / and /ui forward there); binding port 80 needs
-#    root/admin rights.
-#    The ports also come from the environment (Task #0035) - assign
-#    different ports for webui and proxy in an environment file:
-#      LLMPROXY_PORT=8000 LLMPROXY_WEB_PORT=8080 roxyllm proxy serve
-#    (CLI flags override the environment).
+#    Local defaults: proxy 0.0.0.0:8000, WebUI 0.0.0.0:80; the bridge
+#    defaults to the proxy port. Use --host/--web-host/--bridge-host and
+#    --port/--web-port/--bridge-port for independent listeners. Surfaces
+#    share only when BOTH final host and port match; binding port 80 may
+#    need root/admin rights.
+#    Environment ports: LLMPROXY_PORT, LLMPROXY_WEB_PORT and
+#    LLMPROXY_BRIDGE_PORT; CLI port flags take precedence:
+#      LLMPROXY_PORT=8000 LLMPROXY_WEB_PORT=8080 LLMPROXY_BRIDGE_PORT=8001 \
+#        roxyllm proxy serve
+#    Optional exact hostname/client-IP allowlists use
+#    LLMPROXY_ALLOWED_HOSTNAMES/LLMPROXY_ALLOWED_IPS (or repeatable CLI
+#    options). Empty lists allow all; HTTP rejection is 403 and WebSocket
+#    rejection closes with 4403.
 ```
 
 ## 6 Using the Proxy as a Client
@@ -323,12 +331,20 @@ key; the invalidated key cannot be used for another self-service request.
 ## 7 Bridging a Local Provider
 
 Local providers behind NAT/firewall (laptop, home server) connect OUTBOUND
-to the proxy with a one-time bridge token - no inbound port, encrypted
-(`wss://`) whenever the proxy URL is https. Only the requests RoxyLLM itself
-builds travel through the bridge; no client key, credential stored on the
-proxy or bridge token reaches the local provider. If the local provider
-itself requires an API key, pass it to the bridge with `--provider-key-env`
-(it stays on the bridge machine and is sent as `Authorization: Bearer`).
+to the proxy with a one-time bridge token - the bridge machine needs no
+inbound port, and the channel is encrypted (`wss://`) whenever the proxy URL
+is https. A dedicated server-side bridge listener must still be reachable or
+published unless it shares a proxy or WebUI listener. The management API's
+`bridge_url` is an HTTP listener URL (not `ws://`/`wss://`). Shared
+management/bridge listeners reuse the request origin; dedicated listeners use
+their configured port and explicit bind host, with wildcard binds falling back
+to the request hostname. The WebUI prefers it with a same-origin fallback, and
+the bridge CLI appends `/bridge` after converting the scheme. Only the requests
+RoxyLLM itself builds travel through
+the bridge; no client key, credential stored on the proxy or bridge token
+reaches the local provider. If the local provider itself requires an API key,
+pass it to the bridge with `--provider-key-env` (it stays on the bridge machine
+and is sent as `Authorization: Bearer`).
 
 ```bash
 # On the proxy machine - create a bridge token (printed exactly once;
@@ -364,6 +380,7 @@ Full guide: [Getting Started: bridge](../getting-started/bridge.md).
 | HTTP 401 on `/api/v1/*` or locked Web UI | Management token missing/wrong (`LLMPROXY_MANAGEMENT_TOKEN`) |
 | Model not reachable (403) | Model outside the account selection - fix with `account select` |
 | HTTP 503 "bridge offline" | Bridge not connected - check `roxyllm proxy bridge list`, restart the bridge |
-| Port in use / permission denied | Choose a free `--port` / `--web-port` (port 80 needs root) |
+| HTTP 403 or WebSocket close 4403 | Check the exact hostname/client-IP allowlists; empty lists allow all |
+| Port in use / permission denied | Choose a free `--port` / `--web-port` / `--bridge-port` (port 80 may need root) |
 
 The full table is in the [Operations Manual, chapter 12](../operations/OperationsManual.md).

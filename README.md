@@ -31,11 +31,13 @@ secure, governed door.
   client's own key, all reachable models with their parameters, bare model
   names and aliases - routing-exact, zero manual editing.
 - **A Web UI with zero build step** - one self-contained page served by the
-  proxy itself: providers, models, accounts, keys, bridge tokens, live
+  same process: providers, models, accounts, keys, bridge tokens, live
   status. No frontend server, no framework, no secrets in the shell.
 - **Bridge local providers** - laptops and home servers behind NAT dial
-  OUT to the proxy over an encrypted WebSocket (`wss://`): no inbound port,
-  no router fiddling, and the bridge can run as a background daemon.
+  OUT to the proxy over an encrypted WebSocket (`wss://`). The bridge client
+  needs no inbound port on its own machine; a dedicated server-side bridge
+  listener must still be reachable or published unless it shares a listener.
+  The bridge can run as a background daemon.
 - **Deploy anywhere** - ONE pure-Python wheel installs on every
   architecture and OS (Linux, macOS, Windows) with Python 3.11+, plus a
   hardened Docker Compose stack (non-root, healthcheck, resource limits).
@@ -66,7 +68,8 @@ that just work.
 python3 -m venv .venv && source .venv/bin/activate   # Windows: py -m venv .venv, .venv\Scripts\activate
 pip install "git+https://github.com/schreinerman/roxyllm.git"
 
-# 2) Start the proxy (:8000) and the Web UI (:8080) with a fresh management token
+# 2) Start proxy (:8000), Web UI (:8080), and a bridge on the proxy listener
+#    with a fresh management token
 export LLMPROXY_MANAGEMENT_TOKEN="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
 roxyllm proxy serve --port 8000 --web-port 8080
 
@@ -84,7 +87,9 @@ done. Running a server? See [Docker Compose](#deployment-docker-compose).
 ## Quickstart: bridge a local provider
 
 A local LLM (llama.cpp, LM Studio, vLLM on your laptop) behind NAT joins
-the proxy with two commands - the connection goes OUT, so no port is opened:
+the proxy with two commands. The connection goes OUT from the bridge machine,
+so that machine needs no inbound port. The proxy's bridge listener must be
+reachable; a dedicated listener must be published unless it shares a listener:
 
 ```bash
 # On the proxy machine: create a one-time bridge token (printed exactly once)
@@ -158,7 +163,9 @@ The module entries `python -m roxyllm` (proxy) and `python -m roxyllm.bridge`
 (bridge) keep working unchanged (Dockerfile and CI). The environment
 variables keep their `LLMPROXY_` names for deployment compatibility:
 `LLMPROXY_DATA_DIR` (default `~/.llmproxy`), `LLMPROXY_MANAGEMENT_TOKEN`,
-`LLMPROXY_PORT`, `LLMPROXY_WEB_PORT`.
+`LLMPROXY_PORT`, `LLMPROXY_WEB_PORT`, `LLMPROXY_BRIDGE_PORT`, and the optional
+`LLMPROXY_ALLOWED_HOSTNAMES` / `LLMPROXY_ALLOWED_IPS` allowlists. Docker-only
+host publication variables are documented below.
 
 ### Optional OpenCode skills
 
@@ -200,30 +207,59 @@ and connect a local provider to a remote proxy (see the
 
 ## Reference
 
-### Ports
+### Ports and listeners
 
-`serve` runs the two surfaces on **different ports**:
+`serve` resolves **three independent surfaces**. Each surface has its own
+bind host and port, and the default bind host is `0.0.0.0`. Local defaults
+are proxy port `8000`, WebUI port `80`, and bridge port equal to the proxy
+port. CLI port flags take precedence over the environment variables.
 
-| Surface | Flags (env) | Default | Endpoints |
-|---|---|---|---|
-| Proxy (clients) | `--host` / `--port` (`LLMPROXY_PORT`) | `127.0.0.1:8000` | `/v1/models`, `/v1/chat/completions`, `/openconfig.json`, `/health`, `WS /bridge` |
-| Web interface (operators) | `--web-host` / `--web-port` (`LLMPROXY_WEB_PORT`) | `127.0.0.1:80` | Web UI at `/` and `/ui` (`/webui` forwards to `/`), management API `/api/v1/*`, `/health`, `/openconfig.json` (baseURL points at the proxy port) |
+| Surface | Host flag | Port flag | Port environment | Local default |
+|---|---|---|---|---|
+| Proxy (clients) | `--host` | `--port` | `LLMPROXY_PORT` | `0.0.0.0:8000` |
+| WebUI (operators) | `--web-host` | `--web-port` | `LLMPROXY_WEB_PORT` | `0.0.0.0:80` |
+| Bridge | `--bridge-host` | `--bridge-port` | `LLMPROXY_BRIDGE_PORT` | `0.0.0.0`; port defaults to the proxy port |
 
-Both servers run in ONE process over one shared service container (stores,
-caches, live bridge connections). When both ports are equal
-(`--web-port` == `--port`), a single server runs the full surface
-(**shared-port mode** - used by the web preview and the Docker image, which
-expose one port): the Web UI is then served at its dedicated `/webui`
-location while `/` and `/ui` forward there (307). Binding port 80 needs
-root/admin rights - use `--web-port <free>` otherwise.
+If a WebUI or bridge host is omitted while its port matches another surface,
+it inherits that surface's host to preserve the shared-listener default. An
+explicit host always wins. **Surfaces share a listener only when BOTH final
+bind host and port match**; equal numeric ports on different hosts remain
+independent. Listeners in one process share stores, the bridge registry and
+activity tracking.
+
+`WS /bridge` is present only on a listener that includes the bridge surface.
+A dedicated bridge listener serves `/health` and `WS /bridge`; proxy-only and
+WebUI-only listeners do not expose it. The bridge-creation response's
+`bridge_url` is an **HTTP listener URL**. When the management and bridge
+surfaces share a listener, it reuses the request origin. A dedicated bridge
+listener uses its configured port and explicit bind host; wildcard binds use
+the request hostname. This keeps same-port/different-host configurations
+correct. The WebUI prefers it and uses a same-origin fallback when it is null.
+The bridge CLI converts `http`/`https` to `ws`/`wss` and appends `/bridge`.
+
+Optional exact allowlists are available with repeatable
+`--allowed-hostname` / `--allowed-ip` options or the environment variables
+`LLMPROXY_ALLOWED_HOSTNAMES` / `LLMPROXY_ALLOWED_IPS`; CLI options take
+precedence. Hostnames are matched case-insensitively after removing a port or
+trailing dot; client IPs are normalized as IP addresses. Empty or unset lists
+allow all. When both lists are present they are ANDed. Rejected HTTP requests
+answer **403**; rejected WebSockets close with application code **4403**. These
+checks do not replace proxy/bridge authentication or TLS.
 
 ```bash
-roxyllm proxy serve                              # proxy :8000, Web UI :80
-roxyllm proxy serve --port 8000 --web-port 8080  # proxy :8000, Web UI :8080
-roxyllm proxy serve --port 8000 --web-port 8000  # shared-port mode (Web UI at /webui)
-roxyllm proxy serve --host 0.0.0.0 --port 8000 --web-host 0.0.0.0 --web-port 8080
-LLMPROXY_PORT=8000 LLMPROXY_WEB_PORT=8080 roxyllm proxy serve   # ports from the environment
+roxyllm proxy serve                              # proxy :8000, WebUI :80; bridge shares proxy
+roxyllm proxy serve --port 8000 --web-port 8080  # independent WebUI; bridge shares proxy
+roxyllm proxy serve --port 8000 --web-port 8000 --bridge-port 8000  # all share when hosts match
+roxyllm proxy serve --host 0.0.0.0 --web-host 0.0.0.0 --bridge-host 0.0.0.0 \
+  --port 8000 --web-port 8080 --bridge-port 8001  # three listeners
+LLMPROXY_PORT=8000 LLMPROXY_WEB_PORT=8080 LLMPROXY_BRIDGE_PORT=8001 \
+  roxyllm proxy serve                            # environment ports; CLI flags win
 ```
+
+Binding port 80 needs root/admin rights - use `--web-port <free>` otherwise.
+When proxy and WebUI share a host/port pair, the Web UI is served at `/webui`
+and `/` and `/ui` forward there (307). On an independent WebUI listener, `/`
+and `/ui` serve the page and `/webui` forwards to `/`.
 
 ### Managing accounts and proxy keys
 
@@ -238,8 +274,10 @@ roxyllm proxy key add <account_id> --label client-a   # prints the generated key
 ### Bridging a local LLM provider
 
 Local providers behind NAT/firewall (laptop, home server) connect OUTBOUND to
-the proxy with a one-time bridge token - no inbound port, and the channel is
-encrypted (`wss://`) whenever the proxy URL is https:
+the proxy with a one-time bridge token - the bridge machine needs no inbound
+port, and the channel is encrypted (`wss://`) whenever the proxy URL is https.
+A dedicated server-side bridge listener must still be reachable or published
+unless it shares a listener with the proxy or WebUI:
 
 ```bash
 roxyllm proxy bridge add --label laptop                 # prints the token ONCE (hash-only storage)
@@ -316,12 +354,25 @@ docker compose up -d --build
 - `Dockerfile` - python:3.13-slim, non-root user `llmproxy`, `/health`
   healthcheck, data dir `/data`.
 - `docker-compose.yml` - named volume `llmproxy-data` for the persistent
-  storage, port from `LLMPROXY_PORT` (default 8000), web interface port
-  from `LLMPROXY_WEB_PORT` (default 8000 = shared-port mode; set a
-  different value in `.env` for split-port mode), management token only
-  from `.env` (never in the compose file), the `LLMPROXY_SECURITY_*`
-  security.txt fields from `.env` (Task #0040), resource limits +
-  `no-new-privileges`.
+  storage. `LLMPROXY_PORT` is the HOST-published proxy port (default 8000);
+  the base container proxy listener stays on port 8000. The HOST-published
+  WebUI port is `LLMPROXY_WEB_PUBLISH` (default 8080), mapped to the
+  container-side `LLMPROXY_WEB_PORT` (default 8000 = shared listener). Set a
+  different unprivileged container WebUI port and a host publication for
+  split-port mode. The management token comes only from `.env` (never in the
+  compose file), along with the `LLMPROXY_SECURITY_*` security.txt fields
+  (Task #0040); resource limits and `no-new-privileges` are configured.
+- `docker-compose.bridge.yml` - optional, NOT auto-loaded. A dedicated
+  bridge requires both `LLMPROXY_BRIDGE_PORT` (container side) and
+  `LLMPROXY_BRIDGE_PUBLISH` (host side), then an explicit load:
+  `docker compose -f docker-compose.yml -f docker-compose.bridge.yml up -d --build`.
+  Keep every HOST publication value distinct; changing only a container port
+  does not resolve a host-port collision. `bridge_url` uses the container
+  listener port, not `LLMPROXY_BRIDGE_PUBLISH`; when the mapping differs, use
+  the published host URL for the bridge client's `-u` option.
+- Allowlists also protect `/health`. The container probe uses Host and client
+  IP `127.0.0.1`; include those values in the allowlists or deliberately
+  override the healthcheck instead of silently disabling the network boundary.
 - `dockerize.sh` - generic multi-arch build & publish (MAInu BeST).
 
 ### Build
@@ -361,8 +412,8 @@ src/roxyllm/           application package
   bridge/              provider bridge: token service, WS /bridge endpoint,
                        relay transport, roxyllm bridge CLI
   proxy/               FastAPI HTTP surfaces: proxy (auth, accounts, forwarding)
-                       + web interface (Web UI, management API) on separate
-                       ports
+                       + web interface (Web UI, management API) on independent
+                       listeners; matching host/port pairs share an app
 openapi/               OpenAPI 3.1 contract of the HTTP surface (contract-first)
 tests/                 pytest test suite
 scripts/               project helper scripts (security check, web preview)

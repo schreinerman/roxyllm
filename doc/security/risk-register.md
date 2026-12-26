@@ -5,6 +5,8 @@
 > `high` block release (STD-005); `medium`/`low` are documented here.
 > Task #0064 refresh (2026-12-25) retains the existing scores without
 > re-scoring and adds unscored static-review observations separately.
+> Task #0079 architecture refresh (2026-12-26) documents the listener and
+> allowlist controls without changing those inventories; see ADR-0008.
 > Companion documents: `threat-model.md`, `cybersec-check-report.md`,
 > `trivy-report.md`, `sbom.json`, `cvd-policy.md`.
 
@@ -20,6 +22,32 @@
 | R-008 | Dependency CVEs | — | — | Closed | Monitored | Task #0064 local evidence: pip-audit 2.10.1 reported no known vulnerabilities on source and local tag; Trivy 0.77.0 scans of the Trivy-generated reference SBOMs reported 0 vulnerabilities; Semgrep reported 0 findings. pip-audit-generated SBOMs have Trivy reports with no `Results`, so they are not clean-scan proof. Hosted exact-release pipelines remain unverified. SBOM: `sbom.json` (regenerate on every dependency change). |
 | R-009 | Provider echoes its credential in an error body | CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N | 5.3 | Medium | Mitigated | `redact_credential` removes every occurrence of the registered credential before any body reaches a client; adapter errors never include response bodies; regression test with an echoing stub proves it (HARD-003). |
 | R-010 | Bridge token plaintext exposure at creation | CVSS:3.1/AV:L/AC:H/PR:N/UI:R/S:U/C:L/I:N/A:N | 2.5 | Low | Mitigated | One-time delivery to the operator's terminal only; hash-only storage; token never logged, listed, or re-shown; revoke effective on the next relayed request. |
+
+## Task #0079 listener and allowlist review (2026-12-26)
+
+RoxyLLM can run one to three listeners for the WebUI, proxy and bridge
+surfaces. Surfaces share a listener only when both the bind host and port
+match; equal numeric ports on different hosts remain independent. The
+default bind host is `0.0.0.0`, and a dedicated listener must be reachable
+and published by the deployment unless it shares the exact host+port pair
+with another surface.
+
+Optional exact allowlists normalize Host-header hostnames case-insensitively
+without a port or trailing dot, and normalize client IP addresses for matching
+against the ASGI client address. Empty lists allow all; when present,
+hostname and IP lists are ANDed. Rejected
+HTTP requests return 403 and rejected WebSocket connections close with 4403.
+Security-header middleware is outside the allowlist middleware, so 403
+responses retain the security headers. `WS /bridge` is placed only on the
+listener assigned to the bridge surface. The bridge client still dials out;
+a dedicated server-side listener does not open an inbound path into the
+local provider network.
+
+This documentation refresh does not assign a new CVSS score or change the
+existing R-001..R-010 and S-001..S-007 inventories. Deployment exposure of
+dedicated listeners and the allow-all defaults remain owner review items;
+allowlists do not replace authentication or TLS. Task #0079 verification
+results and the post-documentation verification note are in ADR-0008.
 
 ## Severity distribution
 
@@ -49,8 +77,8 @@ Full source references and required owner actions are in
 
 ## Review triggers
 
-Re-score on: architecture change (P-003), new credential class, exposure
-beyond the LAN, multi-operator support, or any new CVE affecting a pinned
-dependency (pipeline SCA gate is the automatic trigger). Also re-assess
-after Task #0057 defines release scope and after owner triage of S-001
-through S-007.
+Re-score on: architecture change (P-003), listener/allowlist configuration
+change, new credential class, exposure beyond the LAN, multi-operator
+support, or any new CVE affecting a pinned dependency (pipeline SCA gate is
+the automatic trigger). Also re-assess after Task #0057 defines release
+scope and after owner triage of S-001 through S-007.

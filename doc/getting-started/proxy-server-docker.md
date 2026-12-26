@@ -31,14 +31,33 @@ Edit `.env` (never commit it):
 LLMPROXY_MANAGEMENT_TOKEN=<generate, e.g.:
   python3 -c "import secrets; print(secrets.token_urlsafe(32))">
 
-# Host port the proxy is published on (default 8000):
+# HOST-published proxy port (default 8000). The base Compose file maps it to
+# container port 8000 and deliberately does NOT pass LLMPROXY_PORT to the
+# container; the container proxy listener remains 8000.
 LLMPROXY_PORT=8000
 
-# Web interface port inside the container (Task #0035, default 8000 =
-# shared-port mode: the Web UI is served at /webui and / + /ui forward
-# there). Set a DIFFERENT value for split-port mode (Web UI on its own
-# port) and publish it in docker-compose.yml (ports section).
+# CONTAINER-side WebUI listener port. Empty in base Compose means 8000, so
+# the default proxy/WebUI/bridge listeners share the container listener.
+# The local default of 80 does not apply to this Compose environment.
 LLMPROXY_WEB_PORT=
+
+# HOST-side WebUI publication (default 8080), mapped to LLMPROXY_WEB_PORT
+# inside the container. Use a different unprivileged container port for a
+# separate WebUI listener; host and container ports are not interchangeable.
+LLMPROXY_WEB_PUBLISH=
+
+# Optional dedicated bridge listener (CONTAINER side) and its HOST
+# publication. The base Compose file does not publish an additional bridge
+# port and does NOT auto-load docker-compose.bridge.yml. To use that override,
+# set BOTH variables; for example 8001/8081 maps host 8081 -> container 8001.
+LLMPROXY_BRIDGE_PORT=
+LLMPROXY_BRIDGE_PUBLISH=
+
+# Optional exact normalized Host-header hostname and client-IP allowlists.
+# Empty/unset lists allow all; when both are set they are ANDed. Rejected HTTP
+# requests answer 403 and rejected WebSockets close with application code 4403.
+LLMPROXY_ALLOWED_HOSTNAMES=
+LLMPROXY_ALLOWED_IPS=
 
 # security.txt (Task #0040, RFC 9116 / EU CRA Art. 13): RoxyLLM serves
 # YOUR vulnerability disclosure contact at /.well-known/security.txt
@@ -65,10 +84,35 @@ What the stack does:
 - Image `llmproxy:0.1.0` from `python:3.13-slim`, runs as the non-root user
   `llmproxy`, with a `/health` healthcheck and resource limits
   (512 MB / 1 CPU, `no-new-privileges`).
-- Runs in **shared-port mode** (one server on the single published port):
-  the Web UI is served at `/webui` and `/` + `/ui` forward there
-  (Task #0035). Set `LLMPROXY_WEB_PORT` to a different value in `.env`
-  for split-port mode and publish that port in `docker-compose.yml`.
+- The base Compose mappings are host `LLMPROXY_PORT` (default 8000) ->
+  container proxy port 8000, and host `LLMPROXY_WEB_PUBLISH` (default 8080) ->
+  container `LLMPROXY_WEB_PORT` (default 8000). With the defaults, the
+  container proxy, WebUI and bridge share one `0.0.0.0:8000` listener, and the
+  same app is published on host ports 8000 and 8080. The Web UI is at `/webui`;
+  `/` and `/ui` forward there.
+- For a separate WebUI listener, set an unprivileged container port such as
+  `LLMPROXY_WEB_PORT=8080` and a host publication such as
+  `LLMPROXY_WEB_PUBLISH=80`. This maps host port 80 -> container port 8080;
+  the proxy remains host 8000 -> container 8000.
+- A dedicated bridge listener is not published by the base file. To publish
+  one, set both `LLMPROXY_BRIDGE_PORT` (container) and
+  `LLMPROXY_BRIDGE_PUBLISH` (host), then load the optional override explicitly:
+
+  ```bash
+  LLMPROXY_BRIDGE_PORT=8001 LLMPROXY_BRIDGE_PUBLISH=8081 \
+    docker compose -f docker-compose.yml -f docker-compose.bridge.yml up -d --build
+  ```
+
+  This maps host 8081 -> container 8001. The bridge client still dials out;
+  without this publication (or sharing an existing reachable listener), a
+  dedicated server-side bridge listener is not reachable from outside.
+  `bridge_url` uses the container listener port, not `LLMPROXY_BRIDGE_PUBLISH`;
+  when the host mapping differs, use the published host URL for `-u`.
+- Keep every HOST publication value distinct. Changing only a container port
+  does not resolve a host-port collision.
+- Allowlists also protect `/health`. The container probe uses Host and client
+  IP `127.0.0.1`; include those values in the allowlists or deliberately
+  override the healthcheck instead of silently disabling the network boundary.
 - Persistent data lives in the named volume `llmproxy-data` (mounted at
   `/data` = `LLMPROXY_DATA_DIR`): `config.json` + `secrets.json` survive
   container rebuilds and `docker compose down`.
@@ -76,21 +120,28 @@ What the stack does:
 
 ## 4 Verify
 
+With the default `.env` values:
+
 ```bash
 curl http://localhost:8000/health          # {"status":"ok"}
-curl http://localhost:8000/.well-known/security.txt   # your CVD contact (404 if LLMPROXY_SECURITY_CONTACT is unset)
+curl http://localhost:8080/webui           # Web UI on the second host mapping
+curl http://localhost:8000/.well-known/security.txt   # your CVD contact (404 if unset)
 ```
 
-Open `http://localhost:8000/webui` in a browser (`/` and `/ui` forward
-there) and log in with your `LLMPROXY_MANAGEMENT_TOKEN`.
+Open `http://localhost:8080/webui` in a browser (`/` and `/ui` forward
+there) and log in with your `LLMPROXY_MANAGEMENT_TOKEN`. For a split
+configuration, use the HOST value `LLMPROXY_WEB_PUBLISH` in the browser URL;
+`LLMPROXY_WEB_PORT` is the container-side listener port, not a host URL port.
 
 ## 5 Register a Provider
 
 The container reaches providers by its own network view - `127.0.0.1` inside
 the container is the CONTAINER, not your host. Use the host's address (e.g.
 `http://host.docker.internal:8001` on Docker Desktop, the host LAN IP on
-Linux) or register a **bridge** instead (no inbound port needed at all -
-see [bridge.md](bridge.md)).
+Linux) or register a **bridge** instead. The bridge machine needs no inbound
+port, but a dedicated server-side bridge listener must still be reachable or
+published unless it shares an existing listener - see
+[bridge.md](bridge.md).
 
 Manage providers, accounts and keys through the Web UI, or via the CLI
 against the running container:
@@ -136,5 +187,7 @@ set in `docker-compose.yml`) - check with `docker volume ls`.
 | `set LLMPROXY_MANAGEMENT_TOKEN in .env` at startup | The token is missing in `.env` (fail-fast by design) |
 | Container unhealthy | `docker compose logs llmproxy`; check the `/health` probe and the bind (the container binds `0.0.0.0:8000` internally) |
 | Provider unreachable from the container | Use the host's reachable address (not `127.0.0.1`) or a bridge - see step 5 |
-| Port already in use on the host | Change `LLMPROXY_PORT` in `.env` |
+| Port already in use on the host | Change the relevant HOST publication: `LLMPROXY_PORT`, `LLMPROXY_WEB_PUBLISH` or `LLMPROXY_BRIDGE_PUBLISH` |
+| Bridge cannot connect to a dedicated listener | Publish `LLMPROXY_BRIDGE_PUBLISH` with the explicit override, or make the bridge share a reachable listener |
+| HTTP 403 or WebSocket close 4403 | Check the exact hostname/client-IP allowlists in `.env`; empty lists allow all |
 | Web UI locked (all requests 401) | Log in with the management token from `.env`; without a token the management surface stays closed by design |

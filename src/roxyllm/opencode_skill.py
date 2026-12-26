@@ -15,7 +15,12 @@ import sys
 import tempfile
 from pathlib import Path
 
-from roxyllm.download_cli import default_openconfig_path
+from roxyllm.opencode_plugin import (
+    OpenCodePluginError,
+    check_no_symlink_parents,
+    install_opencode_plugin,
+    opencode_config_dir,
+)
 
 SKILL_IDS = ("roxyllm", "roxyllm-cli")
 
@@ -73,11 +78,7 @@ def install_opencode_skills(config_dir: Path | None = None) -> list[Path]:
     """
     if shutil.which("opencode") is None:
         return []
-    base = (
-        Path(config_dir).expanduser()
-        if config_dir is not None
-        else default_openconfig_path().parent
-    )
+    base = Path(config_dir).expanduser() if config_dir is not None else opencode_config_dir()
     skills_dir = base / "skills"
     pairs = [
         (_skill_source(skill_id), skills_dir / skill_id / "SKILL.md")
@@ -86,8 +87,10 @@ def install_opencode_skills(config_dir: Path | None = None) -> list[Path]:
     # Preflight every target before writing any file, avoiding a partial
     # installation when an operator has a conflicting custom skill.
     for source, target in pairs:
+        check_no_symlink_parents(base, target)
         _check_target(source, target)
     for source, target in pairs:
+        check_no_symlink_parents(base, target)
         _copy_skill(source, target)
     return [target for _, target in pairs]
 
@@ -101,14 +104,25 @@ def build_parser() -> argparse.ArgumentParser:
     subcommands.add_parser(
         "install-skills", help="install the RoxyLLM skills in OpenCode's global config"
     )
+    subcommands.add_parser(
+        "install-plugin", help="install the RoxyLLM plugin in OpenCode's global config"
+    )
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Run the OpenCode skill installer and return a process exit code."""
+    """Run the OpenCode skill or plugin installer and return an exit code."""
     args = list(sys.argv[1:] if argv is None else argv)
-    build_parser().parse_args(args)
+    namespace = build_parser().parse_args(args)
     try:
+        if namespace.command == "install-plugin":
+            installed = install_opencode_plugin()
+            if not installed:
+                print("OpenCode not found; skipping RoxyLLM OpenCode plugin installation.")
+                return 0
+            for target in installed:
+                print(f"installed OpenCode plugin: {target}")
+            return 0
         installed = install_opencode_skills()
         if not installed:
             print("OpenCode not found; skipping RoxyLLM OpenCode skill installation.")
@@ -116,7 +130,7 @@ def main(argv: list[str] | None = None) -> int:
         for target in installed:
             print(f"installed OpenCode skill: {target}")
         return 0
-    except (OpenCodeSkillError, OSError) as exc:
+    except (OpenCodeSkillError, OpenCodePluginError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
 

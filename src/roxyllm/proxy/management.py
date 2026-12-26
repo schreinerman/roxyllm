@@ -56,7 +56,7 @@ from datetime import datetime
 from typing import Annotated, Callable
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, Security
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, Security
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, field_validator
 
@@ -334,6 +334,42 @@ class BridgeTokenCreated(BridgeTokenPublic):
             "(one-time delivery); only the hash is stored, never shown again."
         )
     )
+    bridge_url: str | None = Field(
+        default=None,
+        description=(
+            "HTTP URL of the configured bridge listener; null when no bridge "
+            "port was supplied to the app factory."
+        ),
+    )
+
+
+def _bridge_url(
+    request: Request,
+    bridge_port: int | None,
+    bridge_host: str | None = None,
+    bridge_shared: bool | None = None,
+) -> str | None:
+    """Derive the HTTP URL of the configured bridge listener.
+
+    ``bridge_shared`` is supplied by ``serve`` when the bridge and the
+    management surface are on the same listener. Direct app-factory users
+    retain the historical port comparison when it is omitted. A dedicated
+    listener uses its explicit bind host; wildcard binds use the request
+    hostname. This matters when another surface has the same numeric port
+    on a different host.
+    """
+    if bridge_port is None:
+        return None
+    if bridge_shared is None:
+        bridge_shared = bridge_port == request.url.port
+    if bridge_shared:
+        return str(request.base_url).rstrip("/")
+    url = request.url
+    hostname = bridge_host or url.hostname or "127.0.0.1"
+    if hostname in {"0.0.0.0", "::"}:
+        hostname = url.hostname or "127.0.0.1"
+    netloc = f"[{hostname}]" if ":" in hostname else hostname
+    return f"{url.scheme}://{netloc}:{bridge_port}"
 
 
 def _require_operator(auth: ManagementAuth) -> Callable[..., None]:
@@ -372,6 +408,9 @@ def build_management_router(
     bridge_registry: BridgeRegistry,
     client_factory: Callable[[], httpx.Client] | None = None,
     activity: ClientActivityTracker | None = None,
+    bridge_port: int | None = None,
+    bridge_host: str | None = None,
+    bridge_shared: bool | None = None,
 ) -> APIRouter:
     """Build the management router over the existing app services.
 
@@ -818,6 +857,7 @@ def build_management_router(
         summary="Create a bridge token (Task #0015)",
     )
     def create_bridge(
+        request: Request,
         payload: BridgeTokenCreate,
         _: Annotated[None, Depends(require_operator)],
     ) -> BridgeTokenCreated:
@@ -841,6 +881,9 @@ def build_management_router(
             online=False,
             provider_url=None,
             bridge_token=plaintext,
+            bridge_url=_bridge_url(
+                request, bridge_port, bridge_host, bridge_shared
+            ),
         )
 
     @router.delete(

@@ -54,25 +54,35 @@ Building blocks (real module names):
 | Web interface (`src/roxyllm/proxy/webserver.py`) | Separate port for operators: Web UI served at `/` and `/ui` (`/webui` forwards to `/` - Task #0035), management API `/api/v1/*`, `/health`, openconfig download (baseURL points at the proxy port) |
 
 HTTP endpoints (contract: `project/openapi/roxyllm.yaml`). The **proxy**
-(client endpoints, `WS /bridge`) listens on `--port` (default `8000`), the
-**web interface** (operator endpoints) on `--web-port` (default `80`) - both
-servers in one process. Both ports can be assigned in an environment file
-(`LLMPROXY_PORT` / `LLMPROXY_WEB_PORT`; CLI flags override - Task #0035).
-With equal ports, ONE server runs the full surface (shared-port mode,
-e.g. Docker image and web preview): the Web UI is then served under the
-dedicated `/webui` location while `/` and `/ui` forward there (307):
+surface listens on `--host`/`--port` (default `0.0.0.0:8000`), the
+**web interface** on `--web-host`/`--web-port` (default `0.0.0.0:80`), and
+the **bridge** surface on `--bridge-host`/`--bridge-port` (default host
+`0.0.0.0`, port = proxy port). The environment variables
+`LLMPROXY_PORT`, `LLMPROXY_WEB_PORT` and `LLMPROXY_BRIDGE_PORT` set the
+respective ports; CLI flags override them. Surfaces share one listener and
+app only when their complete bind host and port are equal. Equal numeric
+ports on different hosts remain independent listeners. An omitted WebUI or
+bridge host inherits the host of a surface it shares; a distinct listener
+defaults to `0.0.0.0`. All listeners run in one process and share stores,
+bridge registry and activity tracking.
 
-| Endpoint | Port | Auth | Purpose |
+When proxy and WebUI share a listener, the Web UI is served under `/webui`
+while `/` and `/ui` forward there (307). `WS /bridge` is present only on a
+listener whose exact host/port pair includes the bridge surface. A dedicated
+bridge-only listener provides `GET /health` and `WS /bridge` only:
+
+| Endpoint | Surface | Auth | Purpose |
 |---|---|---|---|
-| `GET /health` | both | none | Liveness probe (`{"status": "ok"}`) |
+| `GET /health` | all surfaces | none | Liveness probe (`{"status": "ok"}`) |
 | `GET /v1/models` | proxy | proxy key | Account-scoped model list |
 | `POST /v1/chat/completions` | proxy | proxy key | Forward a chat completion to the provider |
-| `GET /openconfig.json` | both | proxy key | Client export in opencode format (web copy: baseURL = proxy port) |
+| `GET /openconfig.json` | proxy and web | proxy key | Client export in opencode format (web copy: baseURL = proxy port) |
 | `POST /v1/apikey/rotate` | proxy | current proxy key | Rotate only the current key; one-time new-key response |
 | `DELETE /v1/apikey` | proxy | current proxy key | Invalidate only the current key |
-| `GET /`, `GET /ui` | web | none | Web UI shell (static page, no data); shared-port mode: forward to `/webui` |
-| `GET /webui` | both | none | Shared-port mode: Web UI shell; web interface: forward to `/` |
-| `/api/v1/*` | web | management token | Configuration (providers, models, accounts, keys, bridges) |
+| `GET /`, `GET /ui` | web | none | Web UI shell (static page, no data); shared proxy/WebUI listener: forward to `/webui` |
+| `GET /webui` | shared proxy/WebUI listener | none | Web UI shell; web-only listener: forward to `/` |
+| `/api/v1/*` | web (also shared proxy/WebUI listener) | management token | Configuration (providers, models, accounts, keys, bridges) |
+| `WS /bridge` | listeners including the bridge surface | bridge token | Provider bridge connection |
 
 ## 3 System Requirements
 
@@ -83,7 +93,8 @@ dedicated `/webui` location while `/` and `/ui` forward there (307):
 | Package management | Development: `install.sh` (MAInu Hard Rule #5). Package users: pip in a venv or pipx (below) |
 | Runtime environment | pip uses a virtual Python environment `.venv`; pipx manages an isolated environment automatically |
 | Network | Access to the registered LLM providers (HTTP/HTTPS) |
-| Port | Proxy default `8000` (`--port`, env `LLMPROXY_PORT`), web interface default `80` (`--web-port`, env `LLMPROXY_WEB_PORT`); default bind is `127.0.0.1` (loopback) only. Port 80 cannot be bound without root rights - then choose `--web-port <free>`. Equal ports = shared-port mode (one server, Web UI served at `/webui`, `/` and `/ui` forward there) |
+| Listener ports | Proxy: `--port` (default `8000`, env `LLMPROXY_PORT`); WebUI: `--web-port` (default `80`, env `LLMPROXY_WEB_PORT`); bridge: `--bridge-port` (default = proxy port, env `LLMPROXY_BRIDGE_PORT`). CLI flags override the environment |
+| Bind hosts and sharing | Every surface defaults to bind host `0.0.0.0`. Only an exact bind-host + port match shares a listener; equal ports on different hosts stay independent. An omitted WebUI/bridge host inherits the host of a shared surface. Port 80 cannot be bound without root rights - then choose `--web-port <free>` |
 | Hardware | Minimal - RoxyLLM performs no inference; no GPU required |
 | Persistent storage | Data directory for `config.json` + `secrets.json` (default `~/.llmproxy`) |
 
@@ -139,16 +150,47 @@ The script creates `dist/roxyllm-<version>-py3-none-any.whl` and
 the build does not upload anything.
 
 Deployment: a Docker Compose stack is included (`Dockerfile` +
-`docker-compose.yml`): container runs as the non-root user `llmproxy`, data
-directory `/data` (named volume), port via `LLMPROXY_PORT` (default `8000`),
-web interface port via `LLMPROXY_WEB_PORT` (default `8000`), management
-token only via `.env`. The container runs in shared-port mode
-(`--web-port` == `--port` by default): the Web UI is served under the
-single published port at `/webui` while `/` and `/ui` forward there
-(Task #0035); set `LLMPROXY_WEB_PORT` to a different value in `.env` for
-split-port mode and publish that port in `docker-compose.yml`. A service
-definition (e.g. a systemd unit) is not part of the repo (TBD - the
-operator adds it).
+`docker-compose.yml`): the container runs as the non-root user `llmproxy`,
+with data directory `/data` (named volume) and the management token only via
+`.env`. Host-published ports and container bind ports are separate:
+
+- `LLMPROXY_PORT` is a Docker **host-only** setting for the published proxy
+  port (default `8000`). It is deliberately not passed into the container;
+  the container proxy port stays `8000`.
+- `LLMPROXY_WEB_PORT` is the **container-side** WebUI bind port (base Compose
+  default `8000`; the local default is `80`).
+- `LLMPROXY_WEB_PUBLISH` is the **host-side** published WebUI port (default
+  `8080`); the base Compose file maps it to `LLMPROXY_WEB_PORT`.
+
+The base file therefore publishes proxy and WebUI host mappings even when
+both container surfaces share port `8000`. In shared mode the Web UI is served
+under `/webui` while `/` and `/ui` forward there (Task #0035). Set
+`LLMPROXY_WEB_PORT` to a different container port for an independent WebUI
+listener and choose its host mapping with `LLMPROXY_WEB_PUBLISH`.
+
+For a dedicated bridge listener, set both `LLMPROXY_BRIDGE_PORT`
+(container-side bridge port, default `8000`) and `LLMPROXY_BRIDGE_PUBLISH`
+(host-side published port), then start with the optional override:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.bridge.yml up -d --build
+```
+
+Both variables are required by `docker-compose.bridge.yml`; the base file
+publishes no additional bridge mapping. For example, `LLMPROXY_BRIDGE_PORT=8001`
+and `LLMPROXY_BRIDGE_PUBLISH=8081` publish host `8081` to container `8001`.
+`bridge_url` uses the configured listener port, not `LLMPROXY_BRIDGE_PUBLISH`;
+when the host mapping differs, use the published host URL for the bridge
+client's `-u` option. If the bridge shares an existing listener, no additional
+bridge mapping is needed. Keep every HOST publication value distinct; changing
+only a container port does not resolve a host-port collision. The container
+health probe uses Host and client IP `127.0.0.1`; include those values in the
+allowlists or deliberately override the healthcheck instead of silently
+disabling the network boundary. `LLMPROXY_ALLOWED_HOSTNAMES` and
+`LLMPROXY_ALLOWED_IPS` are forwarded from `.env` into the container and apply
+to every listener. A service
+definition (e.g. a systemd unit) is not part of the repo (TBD - the operator
+adds it).
 The three DevSecOps pipelines (`.github/workflows/ci.yml`,
 `.gitlab-ci.yml`, `azure-pipelines.yml`) build, test and scan the project;
 an automated deployment is included (TBD).
@@ -159,10 +201,14 @@ an automated deployment is included (TBD).
 |---|---|---|
 | `LLMPROXY_DATA_DIR` | Persistent storage directory (`config.json` + `secrets.json`) | `~/.llmproxy` |
 | `.env` (template `.env.example`) | Local configuration, e.g. `LLMPROXY_DATA_DIR` - never commit | does not exist (create it) |
-| `serve --host` | Bind address of the proxy server | `127.0.0.1` (loopback only, secure by default) |
+| `serve --host` | Bind address of the proxy server | `0.0.0.0` |
 | `serve --port` | Bind port of the proxy server (client endpoints); environment: `LLMPROXY_PORT` (flag overrides) | `8000` |
-| `serve --web-host` | Bind address of the web interface | `127.0.0.1` (loopback only, secure by default) |
-| `serve --web-port` | Bind port of the web interface; environment: `LLMPROXY_WEB_PORT` (flag overrides); equal to `--port` = shared-port mode (one server, Web UI served at `/webui`, `/` and `/ui` forward there) | `80` |
+| `serve --web-host` | Bind address of the WebUI; when omitted and sharing the proxy host/port, inherits the proxy host | `0.0.0.0` |
+| `serve --web-port` | Bind port of the WebUI; environment: `LLMPROXY_WEB_PORT` (flag overrides); equal bind host and port to the proxy shares one listener | `80` |
+| `serve --bridge-host` | Bind address of the bridge; when omitted and sharing a proxy/WebUI host/port, inherits that surface's host | `0.0.0.0` |
+| `serve --bridge-port` | Bind port of the bridge; environment: `LLMPROXY_BRIDGE_PORT` (flag overrides); default is the proxy port; exact host + port sharing applies | proxy port |
+| `serve --allowed-hostname` / `LLMPROXY_ALLOWED_HOSTNAMES` | Optional exact normalized Host-header hostnames; repeatable CLI option or comma-separated environment value | empty (allow all) |
+| `serve --allowed-ip` / `LLMPROXY_ALLOWED_IPS` | Optional exact normalized ASGI client IPs; repeatable CLI option or comma-separated environment value | empty (allow all) |
 | `LLMPROXY_SECURITY_CONTACT` (+ `_EXPIRES`, `_ENCRYPTION`, `_POLICY`, `_ACKNOWLEDGMENTS`, `_CANONICAL`, `_LANGUAGES`) | Fields of the RFC 9116 `security.txt` served at `/.well-known/security.txt` (alias `/security.txt`); docker-compose.yml forwards them from `.env` (Task #0040). `_CONTACT` is required (`mailto:`/`https:`/`callto:` URI); unset/invalid = the endpoint answers 404 | unset (404) |
 
 Provider, account and key configuration does **not** happen through operator
@@ -180,15 +226,20 @@ no secret values.
 Start (local operation):
 
 ```bash
-roxyllm proxy serve            # proxy on 127.0.0.1:8000, Web UI on 127.0.0.1:80
+roxyllm proxy serve            # proxy + bridge on 0.0.0.0:8000, Web UI on 0.0.0.0:80
 # Port 80 cannot be bound without root rights - then choose a different web port:
 roxyllm proxy serve --port 8000 --web-port 8080
-# Shared-port mode (one server, Web UI served at /webui, / and /ui forward there):
-roxyllm proxy serve --port 8000 --web-port 8000
-# or with a different bind:
-roxyllm proxy serve --host 0.0.0.0 --port 8000 --web-host 0.0.0.0 --web-port 8080
-# Ports from the environment (Task #0035; CLI flags override):
-LLMPROXY_PORT=8000 LLMPROXY_WEB_PORT=8080 roxyllm proxy serve
+# One listener only when the complete bind host and port match:
+roxyllm proxy serve --host 0.0.0.0 --port 8000 \
+  --web-host 0.0.0.0 --web-port 8000 \
+  --bridge-host 0.0.0.0 --bridge-port 8000
+# Three independent listeners:
+roxyllm proxy serve --host 0.0.0.0 --port 8000 \
+  --web-host 0.0.0.0 --web-port 8080 \
+  --bridge-host 0.0.0.0 --bridge-port 8001
+# Ports from the environment (CLI flags override):
+LLMPROXY_PORT=8000 LLMPROXY_WEB_PORT=8080 \
+  LLMPROXY_BRIDGE_PORT=8001 roxyllm proxy serve
 ```
 
 After a Python package installation, the `roxyllm` entry point is available
@@ -206,8 +257,25 @@ writes, no separate database service).
 Local LLM providers behind NAT/firewall (laptop, home server - e.g.
 llama.cpp, vLLM, LM Studio) are onboarded via the provider bridge: the
 `roxyllm bridge` CLI connects **outbound** via WebSocket (`WS /bridge`;
-automatically encrypted `wss://` for an https proxy URL). No port has to be
-opened and nothing has to be installed in the local network.
+automatically encrypted `wss://` for an https proxy URL). The client dials
+out, so no inbound port is needed on the local provider machine and nothing
+has to be installed in the local network. However, the server-side
+`WS /bridge` listener must be reachable by the bridge client. If the bridge
+shares an existing proxy or WebUI listener, that listener must be reachable
+and published. A dedicated bridge-only listener must also be reachable and,
+in Docker, published on the host; use the optional Compose override described
+in chapter 4.
+
+The bridge creation response from `POST /api/v1/bridges` includes
+`bridge_url` (or `null` when no bridge port was supplied to the app factory).
+It is an HTTP(S) URL of the configured bridge listener. When the management
+and bridge surfaces share a listener, it reuses the request origin. A dedicated
+listener uses its configured port and explicit bind host; wildcard binds use
+the request hostname. This preserves the correct listener when another surface
+has the same numeric port on a different host. The WebUI uses this URL in the
+generated `roxyllm bridge -u ...` command and falls back to its own same origin
+when `bridge_url` is absent or `null` (direct app-factory use). The CLI converts
+the HTTP listener URL to `ws://` or `wss://` and appends `/bridge`.
 
 Workflow:
 
@@ -258,8 +326,9 @@ offline"); the provider record is preserved.
 
 ## 8 Monitoring and Logging
 
-- **Health check:** `GET /health` returns `{"status": "ok"}` (no
-  authentication, the only unauthenticated endpoint).
+- **Health check:** `GET /health` returns `{"status": "ok"}` without
+  authentication on the proxy, WebUI and bridge-only listeners. The Web UI
+  shell and the configured `security.txt` are also unauthenticated.
 - **Logs:** No dedicated log file is defined in the project. The proxy server
   (uvicorn) logs to stdout/stderr; the operator redirects these (e.g.
   systemd/journald or redirect) - log paths: TBD.
@@ -357,8 +426,19 @@ create a new one (chapter 12).
   the full references (unchanged behaviour).
 - **File permissions:** Data directory `0700`, files `0600` under POSIX;
   under Windows the profile ACLs apply.
-- **Secure by default:** Bind to loopback only, unless the operator explicitly
-  sets `--host`.
+- **Bind exposure (Task #0079):** Every surface defaults to bind host
+  `0.0.0.0`. Set `--host`, `--web-host` or `--bridge-host` explicitly to
+  restrict a listener to loopback or a specific interface. Use TLS, firewall
+  rules and the optional allowlists below for network exposure.
+- **Network allowlists (Task #0079):** Optional exact allowlists apply to HTTP
+  and WebSocket requests on every listener. Host-header hostnames are matched
+  case-insensitively without a port or trailing dot; client IPs are matched as
+  normalized IP addresses. Configure repeatable `--allowed-hostname` and
+  `--allowed-ip` options, or comma-separated `LLMPROXY_ALLOWED_HOSTNAMES` and
+  `LLMPROXY_ALLOWED_IPS`. Empty/unset lists allow all; when both lists are
+  present, both checks must pass. Rejected HTTP requests answer 403; rejected
+  WebSockets close with 4403. These checks do not replace proxy/bridge
+  authentication or TLS.
 - **Pipeline security (STD-005/STD-006):** gitleaks (secrets), semgrep (SAST),
   pip-audit (dependencies), CycloneDX SBOM + grype, trivy (IaC/config); local
   pre-push hook.
@@ -394,8 +474,10 @@ create a new one (chapter 12).
 | HTTP 401 on an API call | Proxy key missing, wrong or revoked | Rotate a still-valid current key with `roxyllm apikey rotate`; if lost or revoked, create a new key (`roxyllm proxy key add <account_id>` - the plaintext is not stored, printed once) |
 | A model is not reachable with a key (404/error) | The model lies outside the account selection (HARD-004) | Fix the selection with `roxyllm proxy account select <account_id> ...` |
 | Provider not found: `provider '<id>' is not registered` | Provider not registered | `roxyllm proxy provider add --type ... --name ... --base-url ... --credential-stdin` |
-| Port already in use | `serve --port 8000` or `serve --web-port 80` taken | Different port: `roxyllm proxy serve --port <free>` or `--web-port <free>` (both ports are bound before start - a busy port aborts the start cleanly, one server never runs alone) |
-| `cannot bind 127.0.0.1:80: ... Permission denied` | Port 80 without root rights (default web port) | Use `--web-port <free>` (e.g. 8080) or start as root/admin |
+| Port already in use | `serve --port`, `--web-port` or `--bridge-port` address is taken | Choose a different port for the affected surface (every unique host/port listener is bound before start - a busy address aborts startup cleanly) |
+| `cannot bind 0.0.0.0:80: ... Permission denied` | Port 80 without root rights (default WebUI port) | Use `--web-port <free>` (e.g. 8080) or start as root/admin |
+| HTTP 403 or WebSocket close 4403 | Request hostname or client IP is not in the configured allowlist | Check `LLMPROXY_ALLOWED_HOSTNAMES` / `LLMPROXY_ALLOWED_IPS` or the CLI allowlist flags; empty lists allow all |
+| Bridge client cannot connect | A dedicated server-side bridge listener is not reachable or published | Use the returned `bridge_url`; publish `LLMPROXY_BRIDGE_PUBLISH` to `LLMPROXY_BRIDGE_PORT` with the optional Compose override, or share an existing listener |
 | Forwarding timeout | Provider answers slowly | The timeout is fixed at 120 s (`FORWARD_TIMEOUT` in `src/roxyllm/proxy/forwarding.py`); check provider reachability |
 | Manual model parameters discarded after re-scan | Earlier defect in `persist_scan` (fixed, Task #0003) | Update the project; regression tests cover the case |
 | Secret warning on push | Pre-push hook (STD-006) found a finding | Read the message from `scripts/security-check-local.py` and fix the finding |
@@ -418,7 +500,7 @@ create a new one (chapter 12).
 | Proxy key | Client authentication key towards RoxyLLM; stored only as a SHA-256 hash |
 | Bridge token | One-time token (256 bits, stored as hash only) with which the `roxyllm bridge` CLI authenticates its outbound connection to the proxy |
 | roxyllm bridge | Subcommand of the single CLI tool `roxyllm`: onboard a local LLM provider into the proxy via an outbound WebSocket connection (`-u` proxy URL, `-t` token, `-p` local provider URL) |
-| WS /bridge | Outbound WebSocket endpoint of the proxy (`wss://` for https); the relay protocol is documented in `src/roxyllm/bridge/server.py` |
+| WS /bridge | Server-side WebSocket endpoint on a listener that includes the bridge surface; the `roxyllm bridge` client dials out to it (`ws://`/`wss://` derived from the HTTP listener URL); the relay protocol is documented in `src/roxyllm/bridge/server.py` |
 | Account | Mapping of a proxy key to an allowed provider/model set |
 | Provider | LLM backend (oMLX, ollama, mtplx, vmlx, llama.cpp, lm-studio, vllm, ...) registered at RoxyLLM |
 | Adapter | Provider-specific translator in the `AdapterRegistry` (extensible) |
