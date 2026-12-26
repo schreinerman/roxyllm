@@ -5,6 +5,7 @@
 | 0.2-en (RoxyLLM 0.2.0) | 2026-12-16 | RoxyLLM project (MAInu agent, Task #0029: English documentation; counterpart of `Betriebshandbuch.md`) |
 | 0.3-en (RoxyLLM 0.3.0) | 2026-12-25 | RoxyLLM project (MAInu agent, Task #0071: API key rotation and invalidation) |
 | 0.4-en (RoxyLLM 0.3.1) | 2026-12-26 | RoxyLLM project (MAInu agent, Task #0078) |
+| 0.5-en (RoxyLLM 0.3.2) | 2026-12-26 | RoxyLLM project (MAInu agent, Task #0086) |
 
 ## 1 Introduction and Purpose
 
@@ -334,6 +335,12 @@ offline"); the provider record is preserved.
   (uvicorn) logs to stdout/stderr; the operator redirects these (e.g.
   systemd/journald or redirect) - log paths: TBD.
 - **Metrics:** No metrics endpoint is integrated (TBD).
+- **Token usage:** The management-token-authenticated status API and Web UI
+  expose persistent PP/TG counters per token endpoint, model, provider, and
+  proxy key. `usage.json` stores validated identifiers and aggregate counts
+  with atomic writes; it contains no key material or provider credentials.
+  Authenticated model/provider reset routes and confirmed Web UI controls
+  return 204 and change only the selected scope (Task #0087).
 - **Security logs:** Proxy keys and provider credentials are never logged;
   provider response bodies are redacted against credentials before they reach
   the client (HARD-003).
@@ -347,6 +354,7 @@ default `~/.llmproxy`):
 |---|---|---|
 | `config.json` | Providers, models, accounts, proxy key **hashes**, bridge token **hashes** | `0600` |
 | `secrets.json` | Provider credentials (write-only) | `0600` |
+| `usage.json` | Persistent PP/TG token usage counters (Task #0087) | `0600` |
 
 The directory itself has `0700` under POSIX. There is no database and no
 volumes - backup is a copy of the data directory:

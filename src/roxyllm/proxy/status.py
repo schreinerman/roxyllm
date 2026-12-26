@@ -27,6 +27,7 @@ from pydantic import BaseModel, Field
 
 from roxyllm.proxy.activity import ClientActivityTracker
 from roxyllm.storage.store import ConfigStore, SecretsStore
+from roxyllm.storage.usage import TokenUsageStore
 
 
 class StatusClients(BaseModel):
@@ -44,6 +45,8 @@ class StatusProvider(BaseModel):
     type: str
     credential_set: bool
     model_count: int
+    pp: int = Field(ge=0, description="Persistent prompt-processing tokens.")
+    tg: int = Field(ge=0, description="Persistent generated tokens.")
 
 
 class StatusModel(BaseModel):
@@ -60,6 +63,8 @@ class StatusModel(BaseModel):
         default=None,
         description="Last forwarded chat request for this model, if any.",
     )
+    pp: int = Field(ge=0, description="Persistent prompt-processing tokens.")
+    tg: int = Field(ge=0, description="Persistent generated tokens.")
 
 
 class StatusAccount(BaseModel):
@@ -111,6 +116,8 @@ class StatusKey(BaseModel):
             "first (Task #0038); length == clients_active."
         ),
     )
+    pp: int = Field(ge=0, description="Persistent prompt-processing tokens.")
+    tg: int = Field(ge=0, description="Persistent generated tokens.")
 
 
 class StatusSnapshot(BaseModel):
@@ -135,22 +142,44 @@ def build_status(
     config: ConfigStore,
     secrets: SecretsStore,
     activity: ClientActivityTracker,
+    usage: TokenUsageStore | None = None,
 ) -> StatusSnapshot:
     """Build the status snapshot over the shared app services.
 
     Refreshes the config store first (changes by another process - the
     management CLI - become visible without a restart), then assembles
-    the nodes of the diagram and the per-token client activity.
+    the nodes of the diagram, per-token client activity, and persistent
+    PP/TG counters (Task #0087).
     """
     config.refresh_if_changed()
+    usage = usage if usage is not None else TokenUsageStore(directory=config.directory)
+    usage_records = usage.list_records()
 
     models = config.list_models()
+    provider_records = config.list_providers()
+    key_records = config.list_proxy_keys()
     model_activity: dict[str, dict] = {
         model.ref: {"clients_active": 0, "last_seen": None} for model in models
     }
     model_counts: dict[str, int] = {}
     for model in models:
         model_counts[model.provider_id] = model_counts.get(model.provider_id, 0) + 1
+
+    # Aggregate the normalized records once so provider, model and token
+    # endpoint totals always describe the same persistent snapshot.
+    model_usage = {model.ref: [0, 0] for model in models}
+    provider_usage = {provider.id: [0, 0] for provider in provider_records}
+    key_usage = {record.key_id: [0, 0] for record in key_records}
+    for record in usage_records:
+        if record.model_ref in model_usage:
+            model_usage[record.model_ref][0] += record.pp
+            model_usage[record.model_ref][1] += record.tg
+        if record.provider_id in provider_usage:
+            provider_usage[record.provider_id][0] += record.pp
+            provider_usage[record.provider_id][1] += record.tg
+        if record.key_id in key_usage:
+            key_usage[record.key_id][0] += record.pp
+            key_usage[record.key_id][1] += record.tg
 
     providers = [
         StatusProvider(
@@ -159,8 +188,10 @@ def build_status(
             type=provider.type,
             credential_set=secrets.has_credential(provider.id),
             model_count=model_counts.get(provider.id, 0),
+            pp=provider_usage[provider.id][0],
+            tg=provider_usage[provider.id][1],
         )
-        for provider in config.list_providers()
+        for provider in provider_records
     ]
     accounts = [
         StatusAccount(
@@ -172,7 +203,7 @@ def build_status(
         for account in config.list_accounts()
     ]
     keys = []
-    for record in config.list_proxy_keys():
+    for record in key_records:
         stats = activity.stats(record.key_id)
         keys.append(
             StatusKey(
@@ -187,6 +218,8 @@ def build_status(
                     StatusMachine(machine_id=m["machine_id"], last_seen=m["last_seen"])
                     for m in activity.machines(record.key_id)
                 ],
+                pp=key_usage[record.key_id][0],
+                tg=key_usage[record.key_id][1],
             )
         )
         # Task #0069: aggregate resolved-model usage over the CURRENT keys.
@@ -219,6 +252,8 @@ def build_status(
                 display_name=model.display_name,
                 clients_active=model_activity[model.ref]["clients_active"],
                 last_seen=model_activity[model.ref]["last_seen"],
+                pp=model_usage[model.ref][0],
+                tg=model_usage[model.ref][1],
             )
             for model in models
         ],

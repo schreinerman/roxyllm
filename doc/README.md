@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="../logo/roxyllm-logo.svg" alt="RoxyLLM" width="100">
+  <img src="../logo/icon.png" alt="RoxyLLM" width="100">
 </p>
 
 # RoxyLLM Documentation (English)

@@ -7,6 +7,8 @@
 > re-scoring and adds unscored static-review observations separately.
 > Task #0079 architecture refresh (2026-12-26) documents the listener and
 > allowlist controls without changing those inventories; see ADR-0008.
+> Task #0087 refresh (2026-12-26) documents the persistent usage store and
+> authenticated reset controls without changing the existing risk scores.
 > Companion documents: `threat-model.md`, `cybersec-check-report.md`,
 > `trivy-report.md`, `sbom.json`, `cvd-policy.md`.
 
@@ -49,6 +51,23 @@ dedicated listeners and the allow-all defaults remain owner review items;
 allowlists do not replace authentication or TLS. Task #0079 verification
 results and the post-documentation verification note are in ADR-0008.
 
+## Task #0087 persistent usage review (2026-12-26)
+
+`TokenUsageStore` persists only key/provider/model identifiers and aggregate
+PP/TG counts in `usage.json`. Records are validated, writes are atomic, POSIX
+files are owner-only, and split listeners share one store. Status exposes the
+same aggregates at provider, model, and token-endpoint levels. Provider and
+model resets require the management token, return 204, and leave configuration,
+credentials, keys, and client activity unchanged. Error or malformed provider
+usage is not counted.
+
+These controls add no credential class and no unauthenticated data endpoint.
+Reset operations are not written to a persistent audit log; this remains
+covered by R-006. No new CVSS score or S-001..S-007 observation is assigned in
+this documentation refresh. Task #0087 verification: 536 Python tests passed,
+Ruff passed, OpenAPI YAML parsed, and Chromium smoke passed at 375/768/1280px
+with model reset, provider reset, and restart persistence.
+
 ## Severity distribution
 
 - Critical: 0
@@ -78,7 +97,7 @@ Full source references and required owner actions are in
 ## Review triggers
 
 Re-score on: architecture change (P-003), listener/allowlist configuration
-change, new credential class, exposure beyond the LAN, multi-operator
-support, or any new CVE affecting a pinned dependency (pipeline SCA gate is
-the automatic trigger). Also re-assess after Task #0057 defines release
+change, persistent usage schema or reset-scope change, new credential class,
+exposure beyond the LAN, multi-operator support, or any new CVE affecting a
+pinned dependency (pipeline SCA gate is the automatic trigger). Also re-assess after Task #0057 defines release
 scope and after owner triage of S-001 through S-007.

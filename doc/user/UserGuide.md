@@ -5,6 +5,7 @@
 | 0.1 (RoxyLLM 0.2.0) | 2026-12-16 | RoxyLLM project (MAInu agent, Task #0029) |
 | 0.3 (RoxyLLM 0.3.0) | 2026-12-25 | RoxyLLM project (MAInu agent, Task #0071) |
 | 0.4 (RoxyLLM 0.3.1) | 2026-12-26 | RoxyLLM project (MAInu agent, Task #0078) |
+| 0.5 (RoxyLLM 0.3.2) | 2026-12-26 | RoxyLLM project (MAInu agent, Task #0086) |
 
 This guide explains how to USE RoxyLLM: the concepts, the Web UI, the CLI,
 and how clients (humans and AI agents such as opencode) connect to it.
@@ -104,11 +105,19 @@ With the Web UI you can:
   exactly once, with a ready-to-copy `roxyllm bridge ...` command), list with
   live online/offline status, revoke,
 - watch the status page (providers, models, accounts, keys, live bridge
-  connections, per-token client activity) - clicking a token highlights
-  its complete backward path (account, providers, reachable models) and
-  lists the reachable models and the anonymized machine ids connected
-  to it (Task #0038),
+  connections, per-token client activity, and persistent PP/TG token usage)
+  - clicking a token highlights its complete backward path (account,
+  providers, reachable models) and lists the reachable models and the
+  anonymized machine ids connected to it (Task #0038),
+- reset persistent token statistics for one model or one provider with a
+  confirmed Web UI control; resets require the management token (Task #0087),
 - download `openconfig.json`.
+
+Persistent PP/TG counters are stored in `usage.json` and survive restarts.
+Only successful provider responses with valid usage counts are recorded. The
+store contains identifiers and aggregate counts, not key material or provider
+credentials. Provider and model resets affect only the selected scope
+(Task #0087).
 
 ## 5 CLI Walkthrough (proxy / management)
 

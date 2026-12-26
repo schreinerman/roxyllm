@@ -120,7 +120,7 @@ def test_status_never_carries_key_material(environment) -> None:
     token_entry = next(k for k in response.json()["keys"] if k["key_id"] == seeded["key"]["key_id"])
     assert set(token_entry) == {
         "key_id", "account_id", "label", "created_at",
-        "clients_active", "requests_total", "last_seen", "machines",
+        "clients_active", "requests_total", "last_seen", "machines", "pp", "tg",
     }
 
 
@@ -151,6 +151,8 @@ def test_status_reflects_the_whole_configuration(environment) -> None:
             "type": "ollama",
             "credential_set": True,
             "model_count": 1,
+            "pp": 0,
+            "tg": 0,
         }
     ]
     assert [m["ref"] for m in snapshot["models"]] == [seeded["ref"]]

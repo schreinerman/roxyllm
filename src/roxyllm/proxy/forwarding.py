@@ -103,6 +103,33 @@ class BridgeOffline(ForwardingError):
     status_code = 503
 
 
+def extract_token_usage(response: httpx.Response) -> tuple[int, int] | None:
+    """Extract strict PP/TG counts from a successful provider response.
+
+    Only standard OpenAI-compatible ``usage.prompt_tokens`` and
+    ``usage.completion_tokens`` fields are accepted. Both values must be
+    strict non-negative integers (booleans and numeric strings do not count).
+    Error responses and missing or malformed usage return ``None`` so the
+    caller never invents a counter value.
+    """
+    if not 200 <= response.status_code < 300:
+        return None
+    try:
+        payload = response.json()
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    usage = payload.get("usage")
+    if not isinstance(usage, dict):
+        return None
+    pp = usage.get("prompt_tokens")
+    tg = usage.get("completion_tokens")
+    if type(pp) is not int or type(tg) is not int or pp < 0 or tg < 0:
+        return None
+    return pp, tg
+
+
 @dataclass(frozen=True)
 class ForwardedResponse:
     """The provider's response, ready to pass through to the client."""
@@ -112,6 +139,9 @@ class ForwardedResponse:
     content_type: str
     #: Canonical resolved model reference used for status activity (Task #0069).
     model_ref: str
+    #: Valid provider usage counts, or None when unavailable/malformed.
+    pp: int | None = None
+    tg: int | None = None
 
 
 def redact_credential(body: bytes, credential: str | None) -> bytes:
@@ -234,11 +264,14 @@ class RequestForwarder:
                 raise ForwardingError(
                     f"provider '{provider.name}' could not be reached ({type(exc).__name__})"
                 ) from exc
+            usage = extract_token_usage(response)
             return ForwardedResponse(
                 status_code=response.status_code,
                 body=redact_credential(response.content, credential),
                 content_type=response.headers.get("content-type", "application/json"),
                 model_ref=model_ref,
+                pp=usage[0] if usage is not None else None,
+                tg=usage[1] if usage is not None else None,
             )
         finally:
             # Per-request clients (injected ones and bridge relay clients)

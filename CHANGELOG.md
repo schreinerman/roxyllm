@@ -6,6 +6,32 @@ comparison; a local tag does not imply that the tag was pushed.
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-26
+
+Comparison: `db70cc3efc48e61f1f2895768750930cf0b80258` (published tag `v0.3.1`)
+to the release commit tagged `v0.3.2`.
+
+### Added
+
+- Persistent PP/TG token usage counters per token endpoint, model, provider,
+  and proxy key in `usage.json`. Status exposes the aggregates, and the Web UI
+  and management API provide authenticated model/provider reset controls
+  (Task #0087).
+- Safe JUnit XML parsing with `defusedxml` for requirement traceability and
+  regression coverage for XML entity handling (Task #0084).
+
+### Changed
+
+- Synchronized the package, runtime, OpenCode plugin, and OpenAPI versions to
+  `0.3.2` (Task #0086).
+- Updated current installation, user, operations, requirement-mapping, and
+  security documentation and rebuilt the affected PDFs (Task #0086).
+
+### Documentation
+
+- Use repository-relative PNG logo references in the root and documentation
+  Markdown files (Task #0088).
+
 ## [0.3.1] - 2026-12-26
 
 Comparison: `2553677f121569ce874b3caa978de99e0597f300` (local tag `v0.3.0`)

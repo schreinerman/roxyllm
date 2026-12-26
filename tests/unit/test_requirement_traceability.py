@@ -141,3 +141,17 @@ def test_report_marks_missing_and_failed_tests(tmp_path: Path) -> None:
     assert "FAIL" in report
     assert "MISSING" in report
     assert "test_fail" in report
+
+
+def test_report_rejects_xml_entities(tmp_path: Path) -> None:
+    junit = tmp_path / "junit.xml"
+    output = tmp_path / "report.md"
+    junit.write_text(
+        '<!DOCTYPE testsuite [<!ENTITY xxe "secret">]><testsuite></testsuite>',
+        encoding="utf-8",
+    )
+
+    result = _run_generator(junit, output)
+
+    assert result.returncode == 2
+    assert not output.exists()

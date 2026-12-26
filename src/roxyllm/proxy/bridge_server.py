@@ -12,6 +12,7 @@ from roxyllm.proxy.network import NetworkAllowlistMiddleware
 from roxyllm.proxy.security_headers import SecurityHeadersMiddleware
 from roxyllm.proxy.server import build_services
 from roxyllm.storage.store import ConfigStore, SecretsStore
+from roxyllm.storage.usage import TokenUsageStore
 
 
 def create_bridge_app(
@@ -20,6 +21,7 @@ def create_bridge_app(
     secrets: SecretsStore | None = None,
     bridge_registry: BridgeRegistry | None = None,
     activity: ClientActivityTracker | None = None,
+    usage: TokenUsageStore | None = None,
     bridge_hello_timeout: float = HELLO_TIMEOUT,
     allowed_hostnames: Iterable[str] | str | None = None,
     allowed_ips: Iterable[str] | str | None = None,
@@ -30,6 +32,7 @@ def create_bridge_app(
         secrets=secrets,
         bridge_registry=bridge_registry,
         activity=activity,
+        usage=usage,
     )
     app = FastAPI(
         title="RoxyLLM bridge",
@@ -61,4 +64,5 @@ def create_bridge_app(
     )
     app.state.bridge_registry = services.bridge_registry
     app.state.bridge_service = services.bridge_service
+    app.state.usage = services.usage
     return app

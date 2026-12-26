@@ -5,6 +5,7 @@
 | 0.1 (llmproxy 0.1.0) | 2026-12-12 | RoxyLLM project (MAInu agent, Task #0008) |
 | 0.2 (RoxyLLM 0.2.0) | 2026-12-16 | RoxyLLM project (MAInu agent, Tasks #0026/#0027: Umbenennung auf RoxyLLM, ein CLI-Tool `roxyllm`, Wheel-Build) |
 | 0.3 (RoxyLLM 0.3.1) | 2026-12-26 | RoxyLLM project (MAInu agent, Task #0078) |
+| 0.4 (RoxyLLM 0.3.2) | 2026-12-26 | RoxyLLM project (MAInu agent, Task #0086) |
 
 ## 1 Einleitung und Zweck
 
@@ -359,6 +360,7 @@ Persistente Daten liegen vollständig in einem Verzeichnis
 |---|---|---|
 | `config.json` | Provider, Modelle, Konten, Proxy-Key-**Hashes**, Bridge-Token-**Hashes** | `0600` |
 | `secrets.json` | Provider-Credentials (write-only) | `0600` |
+| `usage.json` | Persistent PP/TG token usage counters (Task #0087) | `0600` |
 
 Das Verzeichnis selbst hat unter POSIX `0700`. Es gibt keine Datenbank und
 keine Volumes — Datensicherung ist eine Kopie des Datenverzeichnisses:

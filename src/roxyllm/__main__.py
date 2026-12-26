@@ -464,6 +464,7 @@ def _cmd_serve(args: argparse.Namespace) -> int:
     from roxyllm.proxy.server import create_app
     from roxyllm.proxy.webserver import create_web_app
     from roxyllm.storage.store import ConfigStore, SecretsStore
+    from roxyllm.storage.usage import TokenUsageStore
 
     host, port, web_host, web_port = _resolve_serve_ports(args)
     bridge_host = getattr(args, "bridge_host", DEFAULT_BIND_HOST)
@@ -492,6 +493,7 @@ def _cmd_serve(args: argparse.Namespace) -> int:
     secrets = SecretsStore()
     bridge_registry = BridgeRegistry()
     activity = ClientActivityTracker()
+    usage = TokenUsageStore(directory=config.directory)
     bound = []
     try:
         try:
@@ -518,6 +520,7 @@ def _cmd_serve(args: argparse.Namespace) -> int:
                 "secrets": secrets,
                 "bridge_registry": bridge_registry,
                 "activity": activity,
+                "usage": usage,
                 "allowed_hostnames": allowed_hostnames,
                 "allowed_ips": allowed_ips,
             }

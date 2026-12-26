@@ -60,9 +60,17 @@
         "tests.unit.test_management_api::test_provider_credential_can_be_set_replaced_and_removed",
         "tests.unit.test_webui::test_full_configuration_flow_smoke",
         "tests.unit.test_webui::test_ui_has_provider_credential_controls",
-        "tests.unit.test_openapi_contract::test_management_operations_exist_in_contract_and_app"
+        "tests.unit.test_openapi_contract::test_management_operations_exist_in_contract_and_app",
+        "tests.unit.test_token_usage::test_successful_usage_is_reported_per_model_provider_and_token_endpoint",
+        "tests.unit.test_token_usage::test_usage_survives_a_new_app_instance",
+        "tests.unit.test_token_usage::test_model_reset_clears_only_that_model",
+        "tests.unit.test_token_usage::test_provider_reset_clears_all_its_models",
+        "tests.unit.test_token_usage::test_reset_requires_the_management_token",
+        "tests.unit.test_token_usage::test_usage_store_persists_and_reset_is_scoped",
+        "tests.unit.test_token_usage::test_split_listeners_share_the_injected_usage_store",
+        "tests.unit.test_token_usage::test_webui_contains_persistent_usage_labels_and_reset_controls"
       ],
-      "external": "Task #0068 browser smoke passed with 10 masked PNG screenshots; hosted pipeline evidence remains separate."
+      "external": "Task #0068 browser smoke passed with 10 masked PNG screenshots; Task #0087 browser smoke passed at 375/768/1280px with model reset, provider reset, and restart persistence; hosted pipeline evidence remains separate."
     },
     {
       "id": "REQ-007",
@@ -86,7 +94,8 @@
         "tests.unit.test_bridge_server::test_plaintext_token_is_never_logged",
         "tests.unit.test_apikey_api::test_rotate_returns_one_time_key_and_invalidates_only_current_key",
         "tests.unit.test_apikey_cli::test_rotate_api_key_http_error_does_not_leak_key",
-        "tests.unit.test_apikey_cli::test_replace_opencode_api_key_changes_only_api_key_values"
+        "tests.unit.test_apikey_cli::test_replace_opencode_api_key_changes_only_api_key_values",
+        "tests.unit.test_token_usage::test_reset_requires_the_management_token"
       ],
       "external": "Credential rotation and redaction remediation remains open (Task #0062)."
     },
@@ -96,7 +105,8 @@
       "tests": [
         "tests.unit.test_requirement_traceability::test_mapping_covers_every_requirement",
         "tests.unit.test_requirement_traceability::test_report_marks_all_mapped_tests_passed",
-        "tests.unit.test_requirement_traceability::test_report_marks_missing_and_failed_tests"
+        "tests.unit.test_requirement_traceability::test_report_marks_missing_and_failed_tests",
+        "tests.unit.test_requirement_traceability::test_report_rejects_xml_entities"
       ],
       "external": "Green hosted GitHub, GitLab, and Azure results for the exact release commit must be archived separately."
     },
@@ -109,7 +119,7 @@
         "tests.unit.test_openapi_contract::test_security_txt_operations_exist_in_contract_and_app",
         "tests.unit.test_status_api::test_status_never_carries_key_material"
       ],
-      "external": "Current 0.3.1 CRA and cybersecurity checks remain open before publication; Task #0064 records the earlier 0.3.0 assessment."
+      "external": "Current 0.3.2 CRA and cybersecurity checks remain open before publication; Task #0064 records the earlier 0.3.0 assessment."
     }
   ]
 }

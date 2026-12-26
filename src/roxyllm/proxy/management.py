@@ -75,6 +75,7 @@ from roxyllm.proxy.activity import ClientActivityTracker
 from roxyllm.proxy.status import StatusSnapshot, build_status
 from roxyllm.storage.models import Account, Modality, ModelInfo, Provider
 from roxyllm.storage.store import ConfigStore, SecretsStore, StorageError, hash_proxy_key
+from roxyllm.storage.usage import TokenUsageStore
 
 #: Environment variable carrying the operator's management token (ADR-0002).
 #: The token is never stored by the proxy - the operator injects it via the
@@ -408,6 +409,7 @@ def build_management_router(
     bridge_registry: BridgeRegistry,
     client_factory: Callable[[], httpx.Client] | None = None,
     activity: ClientActivityTracker | None = None,
+    usage: TokenUsageStore | None = None,
     bridge_port: int | None = None,
     bridge_host: str | None = None,
     bridge_shared: bool | None = None,
@@ -419,12 +421,16 @@ def build_management_router(
     (stub providers) exactly like in ``create_app``. ``activity`` is the
     shared client activity tracker of the status endpoint (Task #0020);
     when omitted (e.g. a standalone management router in a test) the
-    status endpoint reports zero client activity.
+    status endpoint reports zero client activity. ``usage`` is the shared
+    persistent PP/TG store of the status endpoint and reset operations
+    (Task #0087).
     """
     router = APIRouter(prefix="/api/v1")
     require_operator = _require_operator(auth)
     if activity is None:
         activity = ClientActivityTracker()
+    if usage is None:
+        usage = TokenUsageStore(directory=config.directory)
 
     def _provider_public(provider: Provider) -> ProviderPublic:
         return ProviderPublic(
@@ -568,6 +574,21 @@ def build_management_router(
             )
         return Response(status_code=204)
 
+    @router.post(
+        "/providers/{provider_id}/usage/reset",
+        status_code=204,
+        operation_id="resetProviderUsage",
+        summary="Reset persistent PP/TG statistics for a provider (Task #0087)",
+    )
+    def reset_provider_usage(
+        provider_id: str,
+        _: Annotated[None, Depends(require_operator)],
+    ) -> Response:
+        """Reset all usage records of a registered provider."""
+        _require_provider(provider_id)
+        usage.reset_provider(provider_id)
+        return Response(status_code=204)
+
     # --- Models (REQ-002) -------------------------------------------------------
 
     @router.get(
@@ -640,6 +661,28 @@ def build_management_router(
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         return _model_public(model)
+
+    @router.post(
+        "/providers/{provider_id}/models/{model_id}/usage/reset",
+        status_code=204,
+        operation_id="resetModelUsage",
+        summary="Reset persistent PP/TG statistics for a model (Task #0087)",
+    )
+    def reset_model_usage(
+        provider_id: str,
+        model_id: str,
+        _: Annotated[None, Depends(require_operator)],
+    ) -> Response:
+        """Reset one model's usage across all token endpoints."""
+        _require_provider(provider_id)
+        if not any(
+            model.model_id == model_id for model in config.list_models(provider_id)
+        ):
+            raise HTTPException(
+                status_code=404, detail=f"model '{model_id}' is not registered"
+            )
+        usage.reset_model(f"{provider_id}/{model_id}")
+        return Response(status_code=204)
 
     # --- Accounts (REQ-004) ------------------------------------------------------
 
@@ -927,6 +970,8 @@ def build_management_router(
         this endpoint and re-renders as soon as ``config_fingerprint``
         changes (auto-update on config change).
         """
-        return build_status(config=config, secrets=secrets, activity=activity)
+        return build_status(
+            config=config, secrets=secrets, activity=activity, usage=usage
+        )
 
     return router

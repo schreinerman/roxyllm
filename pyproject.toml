@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "roxyllm"
-version = "0.3.1"
+version = "0.3.2"
 description = "RoxyLLM - reverse proxy LLM management for your LLM providers"
 readme = "README.md"
 # Task #0036: the project is released under Apache-2.0 (SPDX, PEP 639).

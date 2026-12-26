@@ -105,6 +105,7 @@ from roxyllm.proxy.security_headers import SecurityHeadersMiddleware
 from roxyllm.proxy.security_txt import build_security_txt_router
 from roxyllm.proxy.webui import build_webui_router
 from roxyllm.storage.store import ConfigStore, SecretsStore
+from roxyllm.storage.usage import TokenUsageStore
 
 # Bearer scheme; auto_error=False so the dependency answers with the
 # 401 + WWW-Authenticate challenge required by the contract (REQ-003).
@@ -157,6 +158,8 @@ class AppServices:
     #: Shared between all surfaces of a multi-listener deployment so the
     #: status page (web interface) sees the clients of the proxy listener.
     activity: ClientActivityTracker
+    #: Persistent PP/TG counters shared by every HTTP surface (Task #0087).
+    usage: TokenUsageStore
 
 
 def build_services(
@@ -167,6 +170,7 @@ def build_services(
     client_factory: Callable[[], httpx.Client] | None = None,
     bridge_registry: BridgeRegistry | None = None,
     activity: ClientActivityTracker | None = None,
+    usage: TokenUsageStore | None = None,
 ) -> AppServices:
     """Build the service container shared by all HTTP surfaces.
 
@@ -176,7 +180,8 @@ def build_services(
     deployment share one live-connection registry (Task #0016 and #0079);
     ``activity`` is injectable so all surfaces share one client activity
     tracker (Task #0020 - the web interface's status page shows the clients
-    of the proxy listener).
+    of the proxy listener). ``usage`` likewise shares the persistent PP/TG
+    counters between the proxy and Web UI listeners (Task #0087).
     """
     config = config if config is not None else ConfigStore()
     secrets = secrets if secrets is not None else SecretsStore()
@@ -188,6 +193,7 @@ def build_services(
     bridge_registry = bridge_registry if bridge_registry is not None else BridgeRegistry()
     bridge_service = BridgeService(config)
     activity = activity if activity is not None else ClientActivityTracker()
+    usage = usage if usage is not None else TokenUsageStore(directory=config.directory)
 
     def bridge_client_factory(provider_id: str) -> httpx.Client:
         """Relay client of a bridge provider (Task #0015).
@@ -220,6 +226,7 @@ def build_services(
         bridge_registry=bridge_registry,
         bridge_service=bridge_service,
         activity=activity,
+        usage=usage,
     )
 
 
@@ -236,6 +243,7 @@ def create_app(
     bridge_shared: bool | None = None,
     bridge_registry: BridgeRegistry | None = None,
     activity: ClientActivityTracker | None = None,
+    usage: TokenUsageStore | None = None,
     management: bool = True,
     webui: bool = True,
     bridge: bool = True,
@@ -269,6 +277,7 @@ def create_app(
         client_factory=client_factory,
         bridge_registry=bridge_registry,
         activity=activity,
+        usage=usage,
     )
     config = services.config
     secrets = services.secrets
@@ -279,6 +288,7 @@ def create_app(
     bridge_registry = services.bridge_registry
     bridge_service = services.bridge_service
     activity = services.activity
+    usage = services.usage
 
     # Task #0066: disable FastAPI's automatic documentation surface.
     app = FastAPI(
@@ -436,6 +446,23 @@ def create_app(
             user_agent=request.headers.get("user-agent", ""),
             client_host=request.client.host if request.client else "",
         )
+        # Task #0087: only a successful response with two valid standard
+        # usage fields reaches the persistent counter. The forwarder sets
+        # both fields to None for errors and missing/malformed usage.
+        if (
+            200 <= forwarded.status_code < 300
+            and forwarded.pp is not None
+            and forwarded.tg is not None
+        ):
+            provider_id, separator, _model_id = forwarded.model_ref.partition("/")
+            if separator:
+                usage.record(
+                    key_id=session.key_record.key_id,
+                    provider_id=provider_id,
+                    model_ref=forwarded.model_ref,
+                    pp=forwarded.pp,
+                    tg=forwarded.tg,
+                )
         return Response(
             content=forwarded.body,
             status_code=forwarded.status_code,
@@ -516,6 +543,7 @@ def create_app(
                 bridge_registry=bridge_registry,
                 client_factory=client_factory,
                 activity=activity,
+                usage=usage,
                 bridge_port=bridge_port,
                 bridge_host=bridge_host,
                 bridge_shared=bridge_shared,
@@ -536,6 +564,7 @@ def create_app(
     # secret material - the registry holds connections, never tokens).
     app.state.bridge_registry = bridge_registry
     app.state.bridge_service = bridge_service
+    app.state.usage = usage
 
     # Web UI shell (REQ-006, Task #0012): all configuration data flows
     # through the authenticated /api/v1 API. Task #0016: skipped in the

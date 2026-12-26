@@ -14,6 +14,8 @@ pytest==9.2.0
 # Security (dependency audit) and pipeline validation
 pip-audit==2.10.1
 yamllint==1.38.0
+# Safe JUnit XML parsing for scripts/requirement_traceability.py (Task #0084).
+defusedxml==0.7.1
 
 # OpenAPI contract tests (Task #0004, governance P-002)
 PyYAML==6.0.4

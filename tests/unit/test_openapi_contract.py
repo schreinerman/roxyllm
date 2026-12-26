@@ -54,6 +54,8 @@ MANAGEMENT_OPERATION_IDS = frozenset(
         "createBridge",
         "revokeBridge",
         "getStatus",
+        "resetProviderUsage",
+        "resetModelUsage",
     }
 )
 

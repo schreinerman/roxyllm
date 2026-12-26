@@ -7,6 +7,8 @@
 >
 > Task #0079 refresh (2026-12-26) records the one-to-three-listener
 > topology and optional network allowlists (ADR-0008).
+> Task #0087 refresh (2026-12-26) records the persistent PP/TG usage store,
+> its aggregate-only data, and the authenticated provider/model reset routes.
 >
 > Architecture sources: `project/agent-memory/ARCHITECTURE.md`,
 > `project/openapi/roxyllm.yaml`, ADR-0001..0008
@@ -27,11 +29,18 @@ defaults to the proxy port, and an omitted WebUI or bridge host inherits
 the host of a listener it shares; a distinct listener uses `0.0.0.0` unless
 explicitly configured.
 
+Task #0087 adds `TokenUsageStore` in `usage.json`. It persists validated
+`(key_id, provider_id, model_ref)` records containing only aggregate PP/TG
+counts. The management API exposes 22 operations, including authenticated
+provider and model usage-reset routes. The store uses atomic writes and
+owner-only POSIX file permissions; it contains no plaintext key, key hash, or
+provider credential.
+
 - **Proxy surface** (clients): `GET /health`, `GET /v1/models`,
   `POST /v1/chat/completions`, `GET /openconfig.json`,
   `POST /v1/apikey/rotate`, `DELETE /v1/apikey` (Task #0071).
 - **Web interface** (operator): the self-contained Web UI (`/webui` or
-  `/`), the management API `/api/v1/*` (14 operations), a second
+  `/`), the management API `/api/v1/*` (22 operations), a second
   `GET /openconfig.json` copy pointing at the proxy port.
 - **Bridge surface**: a dedicated listener exposes only `GET /health` and
   `WS /bridge`; it does not expose proxy or WebUI routes.
@@ -61,6 +70,7 @@ the file was accessed.
 | Management token | env `LLMPROXY_MANAGEMENT_TOKEN` | `Authorization: Bearer` on `/api/v1/*` |
 | Bridge tokens | SHA-256 hash only | WS hello, one-time plaintext delivery |
 | OpenCode plugin proxy key | OpenCode native credential store (ADR-0007) | TUI `/connect` secret entry; bearer only to the configured proxy |
+| Token usage counters | `usage.json`: key/provider/model identifiers and aggregate PP/TG counts only; no key material or provider credentials | aggregate PP/TG in management-token-authenticated Status responses; authenticated reset routes return 204 with no content |
 
 ## 2. Trust boundaries
 
@@ -73,6 +83,7 @@ the file was accessed.
 | TB5 | bridge → local provider | optional local provider API key | stays on the bridge machine, never crosses the tunnel (Task #0033). Optional insecure transport is S-005. |
 | TB6 | operator/OpenCode plugin → proxy | native OpenCode credential + proxy key | Task #0073/ADR-0007: RPC and plugin settings carry no key; rotation reads the active credential server-side and never prints old or new key material. |
 | TB7 | network → any listener | optional exact normalized hostname and client-IP allowlist | Empty lists allow all; both lists are ANDed when present. HTTP 403 and WebSocket close 4403; authentication remains required (ADR-0008). |
+| TB8 | proxy → persistent usage store | local data-dir permissions; resets require the management token (TB2) | `usage.json` contains identifiers and aggregate counts only, with validated records and atomic writes; no key material or provider credentials (Task #0087). |
 
 Hostname matching is exact and case-insensitive after removing a port or
 trailing dot. Client IPs are normalized and matched against the ASGI client
@@ -98,12 +109,14 @@ the allowlist middleware, so HTTP 403 responses retain security headers.
 | DOM XSS in the Web UI | All dynamic values pass through the `esc()` HTML escaper; CSP `script-src 'unsafe-inline'` (no external scripts); page has zero external assets | Mitigated (CSP allows inline JS by design — residual risk R-004) |
 | Config/secret file tampering on disk | Data dir 0700, `secrets.json` 0600, non-root Docker user configuration | Partial — permissions are present, but plaintext at-rest provider credentials are S-004; no container runtime verification in Task #0064. |
 | Open redirect via `/` / `/ui` / `/webui` | Redirect targets are fixed literals, relative Location — no user input reaches Location | Mitigated (tested) |
+| Usage counter tampering or unauthorized reset | Validated `TokenUsageRecord` data, atomic writes, owner-only POSIX permissions, management-token authentication, and scoped provider/model resets | Mitigated by Task #0087 regression tests; reset audit logging remains R-006 |
 
 ### Repudiation
 
 | Threat | Mitigation | Status |
 |--------|------------|--------|
 | Untraceable client activity | Client activity tracker records key ID + privacy-safe fingerprint (User-Agent + source address, 300 s window); counts only, no payloads | Partial — no persistent audit log (accepted, R-006) |
+| Untraceable usage reset | Provider/model resets require the management token and change only the selected persistent counters | Partial — no persistent audit log of resets (accepted, R-006) |
 
 ### Information disclosure
 
@@ -113,6 +126,7 @@ the allowlist middleware, so HTTP 403 responses retain security headers.
 | Key material in logs/responses | Generated keys are stored as hashes; plaintext delivered exactly once at creation and in the explicit rotation response; rotation sends `Cache-Control: no-store`; logs carry no key material | Mitigated for the intended one-time delivery (HARD-003, tested); operator-supplied credential entropy remains S-007. |
 | OpenCode plugin key disclosure | Native `/connect` credential storage; no RPC key field; non-secret settings only; sentinel-key tests cover RPC, status, logs, errors, and model data (ADR-0007) | Mitigated by design; Task #0073 smoke must prove it before review. |
 | Cross-account model access | Account scoping (`Account.allows`) on every model endpoint and export; empty selection reaches nothing (secure by default, HARD-004) | Mitigated |
+| Usage metadata disclosure | Status and reset routes require the management token; `usage.json` stores identifiers and aggregate counts only, never plaintext keys, key hashes, or provider credentials | Mitigated by Task #0087 response models and regression tests |
 | Openconfig response caching | Responses contain the client's own proxy key; explicit `Cache-Control: no-store` is absent on these responses | Open observation S-001; no exploit claim. |
 | Exported URL manipulation | Exported proxy base URLs use the request scheme and Host-derived hostname | Open observation S-002; trusted-proxy/Host policy needs owner review. |
 | Provider URL/error disclosure | Provider URL validation is prefix-only and provider HTTP errors include the full URL | Open observation S-003; not proof of safe outbound URL handling. |

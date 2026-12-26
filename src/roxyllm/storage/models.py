@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 from enum import Enum
 from uuid import uuid4
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 # Known provider types (REQ-001). The provider list is extensible:
 # ``Provider.type`` is a free slug and adapters (Task #0003) decide which
@@ -292,6 +292,39 @@ class ProxyKeyRecord(BaseModel):
         if not value.strip():
             raise ValueError("must not be empty")
         return value.strip()
+
+
+class TokenUsageRecord(BaseModel):
+    """Persistent PP/TG counters for one token endpoint and model.
+
+    Only record identifiers and aggregate token counts are stored. In
+    particular, this model has no plaintext key, key hash, provider
+    credential, or other secret field (HARD-003). ``pp`` is the provider's
+    standard ``usage.prompt_tokens`` value and ``tg`` is
+    ``usage.completion_tokens``; both are strict non-negative integers.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    key_id: str
+    provider_id: str
+    model_ref: str
+    pp: int = Field(ge=0, strict=True)
+    tg: int = Field(ge=0, strict=True)
+
+    @field_validator("key_id", "provider_id", "model_ref")
+    @classmethod
+    def _non_empty(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("must not be empty")
+        return value.strip()
+
+    @model_validator(mode="after")
+    def _model_ref_matches_provider(self) -> "TokenUsageRecord":
+        provider_id, separator, model_id = self.model_ref.partition("/")
+        if not separator or provider_id != self.provider_id or not model_id:
+            raise ValueError("model_ref must have the format <provider_id>/<model_id>")
+        return self
 
 
 class BridgeTokenRecord(BaseModel):

@@ -60,6 +60,7 @@ from roxyllm.proxy.security_txt import build_security_txt_router
 from roxyllm.proxy.server import build_services
 from roxyllm.proxy.webui import build_webui_router
 from roxyllm.storage.store import ConfigStore, SecretsStore
+from roxyllm.storage.usage import TokenUsageStore
 
 # Bearer scheme; auto_error=False so the dependency answers with the
 # 401 + WWW-Authenticate challenge required by the contract (HARD-002),
@@ -97,6 +98,7 @@ def create_web_app(
     bridge_shared: bool | None = None,
     bridge_registry: BridgeRegistry | None = None,
     activity: ClientActivityTracker | None = None,
+    usage: TokenUsageStore | None = None,
     proxy_port: int | None = None,
     bridge: bool = False,
     bridge_hello_timeout: float = HELLO_TIMEOUT,
@@ -123,11 +125,13 @@ def create_web_app(
         client_factory=client_factory,
         bridge_registry=bridge_registry,
         activity=activity,
+        usage=usage,
     )
     config = services.config
     secrets = services.secrets
     accounts = services.accounts
     activity = services.activity
+    usage = services.usage
 
     # Task #0066: disable FastAPI's automatic documentation surface.
     app = FastAPI(
@@ -231,6 +235,7 @@ def create_web_app(
             bridge_registry=services.bridge_registry,
             client_factory=client_factory,
             activity=activity,
+            usage=usage,
             bridge_port=bridge_port,
             bridge_host=bridge_host,
             bridge_shared=bridge_shared,
@@ -255,5 +260,6 @@ def create_web_app(
     # secret material - the registry holds connections, never tokens).
     app.state.bridge_registry = services.bridge_registry
     app.state.bridge_service = services.bridge_service
+    app.state.usage = services.usage
 
     return app

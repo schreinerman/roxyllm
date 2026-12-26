@@ -61,7 +61,7 @@
   th, td { text-align: left; padding: 7px 9px; border-bottom: 1px solid var(--border);
            vertical-align: top; }
   td.mono { overflow-wrap: anywhere; }
-  .model-area, #active-model-table, #client-table { max-width: 100%; overflow-x: auto; }
+  .model-area, #active-model-table, #client-table, #usage-table { max-width: 100%; overflow-x: auto; }
   #active-model-table th, #active-model-table td { padding-left: 6px; padding-right: 6px; }
   th { color: var(--muted); font-weight: 500; font-size: 13px; }
   td .actions { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -138,6 +138,17 @@
                     text-transform: uppercase; letter-spacing: 0.06em; }
   #status-meta { color: var(--muted); font-size: 13px; margin-top: 6px; }
   #node-detail { margin-top: 12px; }
+  @media (max-width: 600px) {
+    #usage-table table, #usage-table tbody, #usage-table tr, #usage-table td { display: block; width: 100%; }
+    #usage-table .usage-header { display: none; }
+    #usage-table tr { border: 1px solid var(--border); border-radius: 8px;
+                      margin-top: 8px; padding: 6px; }
+    #usage-table td { border: 0; padding: 4px 6px; overflow-wrap: anywhere; }
+    #usage-table td::before { content: attr(data-label) ": "; color: var(--muted);
+                              font-size: 12px; }
+    #usage-table td[data-label="PP"]::before,
+    #usage-table td[data-label="TG"]::before { content: ""; }
+  }
   .legend { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 8px;
             color: var(--muted); font-size: 12px; }
   .legend span::before { content: ""; display: inline-block; width: 10px; height: 10px;
@@ -311,6 +322,11 @@
     within the activity window. Active model nodes are highlighted and labelled
     with their client count; this table is the text alternative to the diagram.</p>
     <div id="active-model-table"></div>
+    <h3>Persistent token usage (PP / TG)</h3>
+    <p class="hint">PP = prompt processing (provider usage.prompt_tokens); TG = token generated
+    (provider usage.completion_tokens). Counts persist across restarts. Reset buttons clear only
+    the selected provider or model; token endpoint rows show their own totals.</p>
+    <div id="usage-table"></div>
     <div id="node-detail" class="card" hidden></div>
     <h3>Token endpoints - connected clients</h3>
     <p class="hint">How many clients are connected to each proxy key
@@ -997,6 +1013,7 @@ async function pollStatus() {
   state.statusPrev = fingerprint;
   renderStatusMeta(data);
   renderActiveModels(data);
+  renderUsageTable(data);
   renderClientTable(data);
   // Re-render the diagram when the data changed - but never while the
   // operator is dragging a node (the drag keeps its own positions; the
@@ -1190,7 +1207,8 @@ function renderNodeDetail(data, nodes) {
     const p = data.providers.find((x) => "p:" + x.id === node.id);
     html = "<h4>Provider: " + esc(p.name) + "</h4><div class=\"muted\">type " + esc(p.type) +
       " - " + p.model_count + " model(s) - credential " +
-      (p.credential_set ? "set" : "NOT set") + "</div>";
+      (p.credential_set ? "set" : "NOT set") + " - PP: " + esc(p.pp) +
+      " - TG: " + esc(p.tg) + "</div>";
   } else if (node.kind === "model") {
     const m = data.models.find((x) => "m:" + x.ref === node.id);
     const users = data.accounts.filter((a) => accountAllows(a, m)).length;
@@ -1200,7 +1218,8 @@ function renderNodeDetail(data, nodes) {
         (m.last_seen ? esc(new Date(m.last_seen).toLocaleString()) : "unknown")
       : "no client usage within the activity window";
     html = "<h4>Model: " + esc(m.display_name || m.model_id) + "</h4><div class=\"muted mono\">" +
-      esc(m.ref) + "</div><div class=\"muted\">reachable for " + users + " account(s) - " +
+      esc(m.ref) + " - PP: " + esc(m.pp) + " - TG: " + esc(m.tg) +
+      "</div><div class=\"muted\">reachable for " + users + " account(s) - " +
       usage + "</div>";
   } else if (node.kind === "account") {
     const a = data.accounts.find((x) => "a:" + x.id === node.id);
@@ -1220,7 +1239,8 @@ function renderNodeDetail(data, nodes) {
     html = "<h4>Token endpoint: " + esc(k.label || k.key_id) + "</h4><div class=\"muted\">account " +
       esc(acc ? acc.name : k.account_id) + " - <strong>" + k.clients_active +
       " client(s) connected</strong> (activity window " + data.clients.window_seconds +
-      " s) - " + k.requests_total + " request(s) total - last seen " +
+      " s) - " + k.requests_total + " request(s) total - PP: " + esc(k.pp) +
+      " - TG: " + esc(k.tg) + " - last seen " +
       (k.last_seen ? esc(new Date(k.last_seen).toLocaleString()) : "never") + "</div>";
     html += "<div class=\"muted\" style=\"margin-top:6px\"><strong>Reachable models</strong> (" +
       reachable.length + "): " +
@@ -1258,6 +1278,72 @@ function renderActiveModels(data) {
   root.innerHTML = html + "</table>";
 }
 
+function usageRow(scope, name, pp, tg, reset) {
+  return "<tr><td data-label=\"Scope\">" + scope + "</td><td data-label=\"Name / reference\">" +
+    name + "</td><td data-label=\"PP\">PP: " + esc(pp) +
+    "</td><td data-label=\"TG\">TG: " + esc(tg) +
+    "</td><td data-label=\"Reset\">" + reset + "</td></tr>";
+}
+
+async function resetUsageForProvider(providerId, label) {
+  if (!confirm("Reset persistent PP/TG counters for provider " + label + "?")) return;
+  try {
+    await api("POST", "/api/v1/providers/" + encodeURIComponent(providerId) + "/usage/reset");
+    await pollStatus();
+    setStatus("provider token usage reset", "ok");
+  } catch (err) { setStatus("usage reset failed: " + err.message, "err"); }
+}
+
+async function resetUsageForModel(providerId, modelId, label) {
+  if (!confirm("Reset persistent PP/TG counters for model " + label + "?")) return;
+  try {
+    await api("POST", "/api/v1/providers/" + encodeURIComponent(providerId) +
+      "/models/" + encodeURIComponent(modelId) + "/usage/reset");
+    await pollStatus();
+    setStatus("model token usage reset", "ok");
+  } catch (err) { setStatus("usage reset failed: " + err.message, "err"); }
+}
+
+function renderUsageTable(data) {
+  const root = $("usage-table");
+  if (!data.providers.length && !data.models.length && !data.keys.length) {
+    root.innerHTML = '<p class="muted">No providers, models or token endpoints yet.</p>';
+    return;
+  }
+  let html = "<table><tr class=\"usage-header\"><th>Scope</th><th>Name / reference</th>" +
+    "<th>PP (prompt processing)</th><th>TG (token generated)</th><th>Reset</th></tr>";
+  for (const p of data.providers) {
+    const button = '<button type="button" class="small danger" data-reset-provider="' +
+      esc(p.id) + '">Reset provider</button>';
+    html += usageRow("Provider", esc(p.name) + ' <span class="muted mono">' + esc(p.id) +
+      "</span>", p.pp, p.tg, button);
+  }
+  for (const m of data.models) {
+    const button = '<button type="button" class="small danger" data-reset-provider="' +
+      esc(m.provider_id) + '" data-reset-model="' + esc(m.model_id) +
+      '">Reset model</button>';
+    html += usageRow("Model", esc(m.display_name || m.model_id) +
+      ' <span class="muted mono">' + esc(m.ref) + "</span>", m.pp, m.tg, button);
+  }
+  for (const k of data.keys) {
+    const account = data.accounts.find((a) => a.id === k.account_id);
+    html += usageRow("Token endpoint",
+      esc(k.label || ("key " + k.key_id.slice(0, 8))) +
+      ' <span class="muted mono">' + esc(k.key_id) + "</span>" +
+      (account ? " - " + esc(account.name) : ""), k.pp, k.tg, "-");
+  }
+  root.innerHTML = html + "</table>";
+  root.querySelectorAll("[data-reset-model]").forEach((button) => {
+    button.addEventListener("click", () => resetUsageForModel(
+      button.dataset.resetProvider, button.dataset.resetModel,
+      button.closest("tr").children[1].textContent));
+  });
+  root.querySelectorAll("[data-reset-provider]:not([data-reset-model])").forEach((button) => {
+    button.addEventListener("click", () => resetUsageForProvider(
+      button.dataset.resetProvider, button.closest("tr").children[1].textContent));
+  });
+}
+
 function renderClientTable(data) {
   const root = $("client-table");
   if (!data.keys.length) {
@@ -1266,15 +1352,16 @@ function renderClientTable(data) {
     return;
   }
   let html = "<table><tr><th>Token</th><th>Account</th><th>Clients connected</th>" +
-    "<th>Requests total</th><th>Last seen</th></tr>";
+    "<th>Requests total</th><th>PP</th><th>TG</th><th>Last seen</th></tr>";
   for (const k of data.keys) {
     const acc = data.accounts.find((a) => a.id === k.account_id);
     html += "<tr><td>" + esc(k.label || ("key " + k.key_id.slice(0, 8))) +
       ' <span class="muted mono">' + esc(k.key_id.slice(0, 8)) + "</span></td><td>" +
       esc(acc ? acc.name : k.account_id) + '</td><td><span class="badge ' +
       (k.clients_active > 0 ? "ok" : "") + '">' + k.clients_active + "</span></td><td>" +
-      k.requests_total + "</td><td>" +
-      (k.last_seen ? esc(new Date(k.last_seen).toLocaleString()) : "never") + "</td></tr>";
+      k.requests_total + "</td><td>PP: " + esc(k.pp) + "</td><td>TG: " + esc(k.tg) +
+      "</td><td>" + (k.last_seen ? esc(new Date(k.last_seen).toLocaleString()) : "never") +
+      "</td></tr>";
   }
   html += "</table>" + '<p class="muted">Total: ' + data.clients.active_total +
     " active client connection(s) over all token endpoints.</p>";

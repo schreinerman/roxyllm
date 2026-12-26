@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: RoxyLLM
-  version: 0.3.1
+  version: 0.3.2
   description: >
     Contract-first API (governance P-002) of the RoxyLLM HTTP surface
     (Task #0004, REQ-003/REQ-004). The proxy authenticates clients with its
@@ -1031,6 +1031,45 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+  /api/v1/providers/{provider_id}/usage/reset:
+    post:
+      operationId: resetProviderUsage
+      summary: "Reset persistent PP/TG statistics for a provider (Task #0087)"
+      description: >
+        Resets only the persistent prompt-processing (PP) and generated (TG)
+        token counters of every model belonging to this provider. Provider and
+        model configuration, credentials, keys and client activity are unchanged.
+      security:
+        - HTTPBearer: []
+      parameters:
+        - $ref: "#/components/parameters/ProviderId"
+      responses:
+        "204":
+          description: The provider token statistics were reset.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/providers/{provider_id}/models/{model_id}/usage/reset:
+    post:
+      operationId: resetModelUsage
+      summary: "Reset persistent PP/TG statistics for a model (Task #0087)"
+      description: >
+        Resets only the persistent prompt-processing (PP) and generated (TG)
+        token counters of this model across all token endpoints. Provider and
+        model configuration, credentials, keys and client activity are unchanged.
+      security:
+        - HTTPBearer: []
+      parameters:
+        - $ref: "#/components/parameters/ProviderId"
+        - $ref: "#/components/parameters/ModelId"
+      responses:
+        "204":
+          description: The model token statistics were reset.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /api/v1/status:
     get:
       operationId: getStatus
@@ -1667,7 +1706,7 @@ components:
           description: Activity window - a client is "active" when seen within it.
     StatusProvider:
       type: object
-      required: [id, name, type, credential_set, model_count]
+      required: [id, name, type, credential_set, model_count, pp, tg]
       properties:
         id:
           type: string
@@ -1679,10 +1718,26 @@ components:
           type: boolean
         model_count:
           type: integer
+        pp:
+          type: integer
+          minimum: 0
+          description: Persistent prompt-processing tokens (provider usage.prompt_tokens).
+        tg:
+          type: integer
+          minimum: 0
+          description: Persistent generated tokens (provider usage.completion_tokens).
     StatusModel:
       type: object
-      required: [provider_id, model_id, ref, display_name, clients_active, last_seen]
+      required: [provider_id, model_id, ref, display_name, clients_active, last_seen, pp, tg]
       properties:
+        pp:
+          type: integer
+          minimum: 0
+          description: Persistent prompt-processing tokens (provider usage.prompt_tokens).
+        tg:
+          type: integer
+          minimum: 0
+          description: Persistent generated tokens (provider usage.completion_tokens).
         provider_id:
           type: string
         model_id:
@@ -1730,8 +1785,16 @@ components:
         token in the status diagram shows the complete backward path -
         the reachable models - and which machines are connected).
       required: [key_id, account_id, label, created_at, clients_active,
-                 requests_total, last_seen, machines]
+                 requests_total, last_seen, machines, pp, tg]
       properties:
+        pp:
+          type: integer
+          minimum: 0
+          description: Persistent prompt-processing tokens (provider usage.prompt_tokens).
+        tg:
+          type: integer
+          minimum: 0
+          description: Persistent generated tokens (provider usage.completion_tokens).
         key_id:
           type: string
         account_id:

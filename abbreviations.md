@@ -83,6 +83,7 @@
 | PID | Process Identifier |  |
 | PNG | Portable Network Graphics |  |
 | POSIX | Portable Operating System Interface | file permission modes |
+| PP | Prompt processing | provider `usage.prompt_tokens` (Task #0087) |
 | PR | Pull Request |  |
 | PyPI | Python Package Index |  |
 | PYSEC | Python Security advisory database (PyPA) | pip-audit advisory ids (LEARNING.md) |
@@ -108,6 +109,7 @@
 | SVG | Scalable Vector Graphics |  |
 | TBD | To Be Defined |  |
 | TDD | Test-Driven Development |  |
+| TG | Token generated | provider `usage.completion_tokens` (Task #0087) |
 | TLS | Transport Layer Security |  |
 | TUI | Terminal User Interface | OpenCode plugin form (Task #0073) |
 | UA | User-Agent |  |

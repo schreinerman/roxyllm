@@ -2,7 +2,7 @@
 """Generate a per-requirement test report from pytest JUnit XML.
 
 The mapping lives in the deliverable tree because standalone CI checkouts do
-not contain confidential agent-memory files. No third-party packages are needed.
+not contain confidential agent-memory files. JUnit XML is parsed with defusedxml.
 """
 
 from __future__ import annotations
@@ -10,10 +10,11 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Sequence
+
+from defusedxml import ElementTree as ET
 
 DEFAULT_MAPPING = (
     Path(__file__).resolve().parents[1] / "doc" / "requirements" / "requirement-tests.json"
@@ -45,8 +46,6 @@ def load_mapping(path: Path) -> list[dict]:
 
 def read_junit(path: Path) -> dict[str, str]:
     """Return pytest node ids mapped to PASS, FAIL, or SKIPPED."""
-    # False positive: pytest-generated JUnit XML is trusted CI input.
-    # nosemgrep
     root = ET.parse(path).getroot()
     results: dict[str, str] = {}
     for case in root.iter("testcase"):
