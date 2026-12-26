@@ -6,9 +6,10 @@ comparison; a local tag does not imply that the tag was pushed.
 
 ## [Unreleased]
 
-Changes in the working tree after local tag `v0.3.0`
-(`2553677f121569ce874b3caa978de99e0597f300`). The package version is still
-`0.3.0`; no new version or tag has been created.
+## [0.3.1] - 2026-12-26
+
+Comparison: `2553677f121569ce874b3caa978de99e0597f300` (local tag `v0.3.0`)
+to the release commit tagged `v0.3.1` (local; not pushed).
 
 ### Added
 
@@ -21,6 +22,15 @@ Changes in the working tree after local tag `v0.3.0`
 - Native collapsible groups for providers, accounts, proxy keys, and bridges
   in the Web UI. Groups start closed and explicit open state survives
   refreshes (Task #0067).
+- Provider credential set, replace, and remove support without unregistering
+  the provider or deleting its models (Task #0068).
+- Active-model status visibility with aggregate client counts and timestamps,
+  without exposing raw selectors, fingerprints, credentials, or key material
+  (Task #0069).
+- OpenCode CLI skill and plugin integration with provider registration, model
+  discovery, and opt-in API-key rotation (Tasks #0072 and #0073).
+- Independent WebUI, proxy, and bridge listeners plus optional exact hostname
+  and client-IP allowlists (Task #0079).
 
 ### Changed
 
@@ -32,6 +42,9 @@ Changes in the working tree after local tag `v0.3.0`
   `python -m pip install -e .` before pytest (Task #0060).
 - Updated packaging metadata and installation documentation for direct CLI
   use and future PyPI installation (Task #0056).
+- Synchronized the package, runtime, OpenCode plugin, and OpenAPI versions to
+  `0.3.1` and added a regression test for contract/runtime version equality
+  (Task #0078).
 
 ### Security
 
@@ -44,6 +57,8 @@ Changes in the working tree after local tag `v0.3.0`
 - Refreshed security and consistency documentation with local verification
   evidence. Hosted pipeline results, DAST/pentest, and container/compose builds
   remain separate open checks (Tasks #0058 and #0064).
+- Updated current installation and operations documentation and rebuilt the
+  affected PDFs for RoxyLLM 0.3.1 (Task #0078).
 
 ## [0.3.0] - 2026-12-25
 

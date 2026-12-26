@@ -20,6 +20,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+import roxyllm
 from roxyllm.proxy.server import create_app
 from roxyllm.proxy.webserver import create_web_app
 from roxyllm.storage.store import ConfigStore, SecretsStore
@@ -103,6 +104,15 @@ def generated_web(tmp_path_factory: pytest.TempPathFactory) -> dict:
 
 def test_contract_file_exists() -> None:
     assert CONTRACT_PATH.is_file()
+
+
+def test_contract_info_version_matches_runtime(
+    contract: dict, generated: dict, generated_web: dict
+) -> None:
+    """Task #0078: the contract and both app factories use the package version."""
+    assert contract["info"]["version"] == roxyllm.__version__
+    assert generated["info"]["version"] == roxyllm.__version__
+    assert generated_web["info"]["version"] == roxyllm.__version__
 
 
 def test_all_contract_operations_are_implemented(contract: dict, generated: dict) -> None:

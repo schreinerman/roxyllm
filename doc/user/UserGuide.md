@@ -4,6 +4,7 @@
 |---|---|---|
 | 0.1 (RoxyLLM 0.2.0) | 2026-12-16 | RoxyLLM project (MAInu agent, Task #0029) |
 | 0.3 (RoxyLLM 0.3.0) | 2026-12-25 | RoxyLLM project (MAInu agent, Task #0071) |
+| 0.4 (RoxyLLM 0.3.1) | 2026-12-26 | RoxyLLM project (MAInu agent, Task #0078) |
 
 This guide explains how to USE RoxyLLM: the concepts, the Web UI, the CLI,
 and how clients (humans and AI agents such as opencode) connect to it.

@@ -4,6 +4,7 @@
 |---|---|---|
 | 0.2-en (RoxyLLM 0.2.0) | 2026-12-16 | RoxyLLM project (MAInu agent, Task #0029: English documentation; counterpart of `Betriebshandbuch.md`) |
 | 0.3-en (RoxyLLM 0.3.0) | 2026-12-25 | RoxyLLM project (MAInu agent, Task #0071: API key rotation and invalidation) |
+| 0.4-en (RoxyLLM 0.3.1) | 2026-12-26 | RoxyLLM project (MAInu agent, Task #0078) |
 
 ## 1 Introduction and Purpose
 

@@ -109,7 +109,7 @@
         "tests.unit.test_openapi_contract::test_security_txt_operations_exist_in_contract_and_app",
         "tests.unit.test_status_api::test_status_never_carries_key_material"
       ],
-      "external": "Current 0.3.0 CRA and cybersecurity checks remain open (Task #0064)."
+      "external": "Current 0.3.1 CRA and cybersecurity checks remain open before publication; Task #0064 records the earlier 0.3.0 assessment."
     }
   ]
 }

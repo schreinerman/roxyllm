@@ -81,7 +81,8 @@ docker compose logs -f llmproxy
 
 What the stack does:
 
-- Image `llmproxy:0.1.0` from `python:3.13-slim`, runs as the non-root user
+- Image `llmproxy:0.1.0` (container image tag, independent of the RoxyLLM
+  package version) from `python:3.13-slim`, runs as the non-root user
   `llmproxy`, with a `/health` healthcheck and resource limits
   (512 MB / 1 CPU, `no-new-privileges`).
 - The base Compose mappings are host `LLMPROXY_PORT` (default 8000) ->

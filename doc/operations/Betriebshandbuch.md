@@ -4,6 +4,7 @@
 |---|---|---|
 | 0.1 (llmproxy 0.1.0) | 2026-12-12 | RoxyLLM project (MAInu agent, Task #0008) |
 | 0.2 (RoxyLLM 0.2.0) | 2026-12-16 | RoxyLLM project (MAInu agent, Tasks #0026/#0027: Umbenennung auf RoxyLLM, ein CLI-Tool `roxyllm`, Wheel-Build) |
+| 0.3 (RoxyLLM 0.3.1) | 2026-12-26 | RoxyLLM project (MAInu agent, Task #0078) |
 
 ## 1 Einleitung und Zweck
 
