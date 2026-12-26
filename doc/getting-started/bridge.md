@@ -88,6 +88,7 @@ roxyllm bridge -u https://proxy.example.com \
 | `--provider-insecure` | Do not verify the TLS certificate of the LOCAL provider only (self-signed certs; the proxy connection stays verified) |
 | `--provider-key-env VAR` | Read an API key for the LOCAL provider from environment variable VAR (RECOMMENDED - `--provider-key KEY` puts the key in argv). The bridge then sends `Authorization: Bearer <key>` to the local provider - use this when the local provider requires authentication (Task #0033) |
 | `--timeout` | Per-request timeout in seconds (default 120) |
+| `--rotation-interval SECONDS` | Automatically rotate the dedicated bridge token when the token comes from the config file; default `0` disables rotation. The CLI value overrides the config file (Task #0089) |
 | `-c, --config PATH` | Bridge config JSON file with all parameters (see below); command-line options override its values (Task #0034) |
 | `-w, --write-config PATH` | Write the effective config (all parameters) to the JSON file PATH and exit (Task #0034) |
 | `-d, --daemon` | Daemonize: run the bridge in the background (Task #0034) |
@@ -131,7 +132,8 @@ command-line options override the file's values):
   "name": "laptop",
   "provider_insecure": false,
   "provider_key_env": "ROXYLLM_LOCAL_PROVIDER_KEY",
-  "timeout": 120
+  "timeout": 120,
+  "rotation_interval": 3600
 }
 ```
 
@@ -145,6 +147,39 @@ command-line options override the file's values):
 - `-d` daemonizes (POSIX: double fork, own session, stdio to the log
   file; Windows: detached re-exec). The bridge keeps the automatic
   reconnect loop, so it survives proxy restarts and network outages.
+
+### Automatic bridge token rotation (Task #0089)
+
+`rotation_interval` is a finite number of seconds greater than or equal to
+`0`; the default `0` disables rotation. A positive value starts the
+interval-based rotation schedule. `--rotation-interval SECONDS` overrides
+the config value, including an explicit `0` to disable it.
+
+Rotation applies only when the bridge was started with `-c` and its bridge
+token came from that config file (`token` or `token_env`). A CLI `-t` or
+`--token-env` value remains authoritative: the config is not rewritten and
+automatic rotation is disabled for that invocation.
+
+At each interval the client generates a new token, atomically updates the
+config while preserving its other settings and owner-only mode `0600`, and
+then requests rotation on the existing authenticated WebSocket. The proxy
+replaces only the dedicated bridge token hash. The token ID, provider ID
+`bridge-<token_id>`, scanned models, and account routing remain unchanged.
+A config-backed `token_env` becomes a plaintext `token` in the config so the
+new credential survives reconnects; rollback restores the original
+`token_env` form. Token material is never logged or exposed.
+
+If the config write fails, no rotation request is sent and the current
+credential remains active. An explicit proxy rejection restores the old
+credential, including the environment-based config form. If rotation cannot
+be confirmed because of a timeout or disconnect, the new config token is
+retained and the previous token is kept as a one-time fallback during
+reconnect; an accepted reconnect clears that fallback. Another rotation
+waits until this fallback state is resolved.
+
+This mechanism rotates only the dedicated bridge token. It does not use or
+change the proxy client API key endpoint `/v1/apikey/rotate`, which belongs
+to a separate credential class.
 
 ## 3 Use the Bridged Provider (proxy machine)
 

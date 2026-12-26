@@ -30,7 +30,12 @@ Wire protocol (JSON frames, UTF-8; bodies base64-encoded):
    "content_type": "...", "body": "<base64>"}`` - or
    ``{"type": "error", "request_id": "...", "detail": "..."}`` when the
    local provider could not be reached.
-4. Disconnect: pending requests fail; the connection is removed from the
+4. Rotation: on the authenticated connection the bridge may send
+   ``{"type": "rotate_token", "token": "<new token>"}``. The proxy replaces
+   only that token's hash and answers ``{"type": "token_rotated"}``; invalid
+   requests answer ``{"type": "rotation_error"}`` without frame content. The
+   token id, provider id and scanned models stay unchanged.
+5. Disconnect: pending requests fail; the connection is removed from the
    registry. A reconnecting bridge with the same token REPLACES the old
    connection.
 
@@ -56,7 +61,7 @@ from typing import Any
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from roxyllm.bridge.registry import BridgeConnection, BridgeRegistry, BridgeRelayError
-from roxyllm.bridge.service import BridgeService
+from roxyllm.bridge.service import BridgeError, BridgeService
 
 logger = logging.getLogger(__name__)
 
@@ -137,6 +142,22 @@ def build_bridge_router(
                 except ValueError:
                     continue  # ignore malformed frames; never log content
                 if isinstance(message, dict):
+                    if message.get("type") == "rotate_token":
+                        new_token = message.get("token")
+                        if not isinstance(new_token, str) or not new_token.strip():
+                            await websocket.send_json({"type": "rotation_error"})
+                            continue
+                        try:
+                            record, _ = bridge_service.rotate_token(
+                                record.token_id, plaintext=new_token.strip()
+                            )
+                        except BridgeError:
+                            # Never echo the frame or a storage error containing
+                            # credential material (HARD-003).
+                            await websocket.send_json({"type": "rotation_error"})
+                            continue
+                        await websocket.send_json({"type": "token_rotated"})
+                        continue
                     connection.handle_message(message)
         except WebSocketDisconnect:
             pass

@@ -59,10 +59,12 @@ import asyncio
 import base64
 import json
 import logging
+import math
 import os
 import select
 import subprocess
 import sys
+import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -74,11 +76,15 @@ from websockets.asyncio.client import connect as ws_connect
 from websockets.exceptions import ConnectionClosed
 
 from roxyllm.bridge.registry import RELAY_TIMEOUT
+from roxyllm.bridge.service import generate_bridge_token
 
 logger = logging.getLogger("roxyllm.bridge")
 
 #: Seconds to wait for the proxy's hello_ok after connecting.
 HELLO_ACK_TIMEOUT = 10.0
+
+#: Seconds to wait for a token rotation acknowledgement.
+ROTATION_ACK_TIMEOUT = 10.0
 
 #: Reconnect backoff bounds (a bridge is a long-running service).
 RECONNECT_MIN_DELAY = 1.0
@@ -104,6 +110,7 @@ CONFIG_KEYS = (
     "provider_key",
     "provider_key_env",
     "timeout",
+    "rotation_interval",
 )
 
 #: Config keys that must hold a string value.
@@ -161,6 +168,9 @@ class BridgeClient:
         provider_insecure: bool = False,
         provider_key: str = "",
         timeout: float = RELAY_TIMEOUT,
+        rotation_interval: float = 0.0,
+        config_path: str | Path | None = None,
+        token_env: str | None = None,
     ) -> None:
         self.proxy_url = proxy_url
         self._token = token
@@ -172,6 +182,12 @@ class BridgeClient:
         # used ONLY as the Authorization header of relayed requests - never
         # sent to the proxy, never stored, never logged (HARD-003).
         self._provider_key = provider_key
+        self.rotation_interval = rotation_interval
+        self.config_path = Path(config_path) if config_path is not None else None
+        self._token_env = token_env
+        self._rotation_response: asyncio.Future[dict] | None = None
+        self._previous_token: str | None = None
+        self._previous_token_env: str | None = None
         self._tasks: set[asyncio.Task] = set()
         self._send_lock = asyncio.Lock()
         self._http = httpx.AsyncClient(
@@ -179,6 +195,11 @@ class BridgeClient:
             verify=not provider_insecure,
             follow_redirects=False,
         )
+
+    @property
+    def rotation_enabled(self) -> bool:
+        """Whether this client has a config-backed rotation schedule."""
+        return self.config_path is not None and self.rotation_interval > 0
 
     async def run_once(self) -> str:
         """Run one connection session; see the class docstring."""
@@ -203,14 +224,33 @@ class BridgeClient:
                 return "unauthorized" if _close_code(exc) == 4401 else "error"
             if not isinstance(ack, dict) or ack.get("type") != "hello_ok":
                 return "error"
+            # The current token was accepted. Any earlier fallback is no
+            # longer needed, including after an unconfirmed rotation.
+            self._previous_token = None
+            self._previous_token_env = None
             logger.info("connected to %s; serving %s", self.proxy_url, self.provider_url)
-            async for raw in ws:
-                try:
-                    message = json.loads(raw)
-                except ValueError:
-                    continue  # ignore malformed frames; never log content
-                if isinstance(message, dict) and message.get("type") == "request":
-                    self._spawn(self._handle_request(ws, message))
+            rotation_task = None
+            if self.rotation_enabled:
+                rotation_task = self._spawn(self._rotation_loop(ws))
+            try:
+                async for raw in ws:
+                    try:
+                        message = json.loads(raw)
+                    except ValueError:
+                        continue  # ignore malformed frames; never log content
+                    if not isinstance(message, dict):
+                        continue
+                    if message.get("type") in ("token_rotated", "rotation_error"):
+                        response = self._rotation_response
+                        if response is not None and not response.done():
+                            response.set_result(message)
+                        continue
+                    if message.get("type") == "request":
+                        self._spawn(self._handle_request(ws, message))
+            finally:
+                if rotation_task is not None:
+                    rotation_task.cancel()
+                    await asyncio.gather(rotation_task, return_exceptions=True)
         return "ok"
 
     async def close(self) -> None:
@@ -219,12 +259,112 @@ class BridgeClient:
 
     # --- Internals ---------------------------------------------------------------
 
-    def _spawn(self, coro: Any) -> None:
+    def _spawn(self, coro: Any) -> asyncio.Task:
         """Run a coroutine as a task and keep a reference (tasks can be
         garbage-collected otherwise)."""
         task = asyncio.ensure_future(coro)
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
+        return task
+
+    async def _rotation_loop(self, ws: Any) -> None:
+        """Rotate at the configured interval until the connection ends."""
+        while True:
+            await asyncio.sleep(self.rotation_interval)
+            await self._rotate_once(ws)
+
+    async def _rotate_once(self, ws: Any) -> None:
+        """Update the config first, then rotate on the authenticated socket."""
+        if not self.rotation_enabled or self.config_path is None:
+            return
+        if self._previous_token is not None:
+            # A config write already happened, but the server has not
+            # confirmed this rotation. Wait for reconnect/fallback instead
+            # of overwriting the only known previous credential.
+            return
+        old_token = self._token
+        old_env = self._token_env
+        new_token = generate_bridge_token()
+        try:
+            update_bridge_config_token(self.config_path, new_token)
+        except BridgeTokenError:
+            # The server is still unchanged when the local write fails.
+            logger.error("bridge token rotation skipped: config update failed")
+            return
+
+        self._previous_token = old_token
+        self._previous_token_env = old_env
+        response = asyncio.get_running_loop().create_future()
+        self._rotation_response = response
+        try:
+            await ws.send(json.dumps({"type": "rotate_token", "token": new_token}))
+            message = await asyncio.wait_for(response, timeout=ROTATION_ACK_TIMEOUT)
+        except asyncio.CancelledError:
+            # The config already contains the new token. Use it on reconnect;
+            # the previous token remains available as a one-time fallback.
+            self._token = new_token
+            self._token_env = None
+            raise
+        except Exception as exc:
+            self._token = new_token
+            self._token_env = None
+            logger.warning(
+                "bridge token rotation was not confirmed: %s", type(exc).__name__
+            )
+            return
+        finally:
+            if self._rotation_response is response:
+                self._rotation_response = None
+
+        if message.get("type") == "token_rotated":
+            self._token = new_token
+            self._token_env = None
+            self._previous_token = None
+            self._previous_token_env = None
+            logger.info("bridge token rotated")
+            return
+
+        # An explicit rotation_error means the server kept the old hash.
+        # Restore the original credential form (including token_env).
+        try:
+            update_bridge_config_token(
+                self.config_path,
+                None if old_env is not None else old_token,
+                token_env=old_env,
+            )
+        except BridgeTokenError:
+            self._token = new_token
+            self._token_env = None
+            self._previous_token = old_token
+            self._previous_token_env = old_env
+            logger.error("bridge token rotation rollback failed")
+            return
+        self._token = old_token
+        self._token_env = old_env
+        self._previous_token = None
+        self._previous_token_env = None
+        logger.error("bridge token rotation rejected")
+
+    def consume_rotation_fallback(self) -> bool:
+        """Use the previous token once after an unconfirmed rotation."""
+        previous = self._previous_token
+        if previous is None or previous == self._token:
+            return False
+        previous_env = self._previous_token_env
+        self._token = previous
+        self._token_env = previous_env
+        self._previous_token = None
+        self._previous_token_env = None
+        if self.config_path is not None:
+            try:
+                update_bridge_config_token(
+                    self.config_path,
+                    None if previous_env is not None else previous,
+                    token_env=previous_env,
+                )
+            except BridgeTokenError:
+                logger.error("cannot restore the previous bridge config token")
+        return True
 
     async def _handle_request(self, ws: Any, message: dict) -> None:
         """Forward one relayed request to the local provider and answer."""
@@ -286,6 +426,9 @@ async def run_bridge(
     provider_insecure: bool = False,
     provider_key: str = "",
     timeout: float = RELAY_TIMEOUT,
+    rotation_interval: float = 0.0,
+    config_path: str | Path | None = None,
+    token_env: str | None = None,
     should_stop: Callable[[], bool] | None = None,
 ) -> int:
     """Run the bridge until stopped, reconnecting with exponential backoff.
@@ -302,6 +445,9 @@ async def run_bridge(
         provider_insecure=provider_insecure,
         provider_key=provider_key,
         timeout=timeout,
+        rotation_interval=rotation_interval,
+        config_path=config_path,
+        token_env=token_env,
     )
     delay = RECONNECT_MIN_DELAY
     try:
@@ -317,6 +463,10 @@ async def run_bridge(
                 logger.warning("bridge connection failed: %s", type(exc).__name__)
                 outcome = "error"
             if outcome == "unauthorized":
+                if client.consume_rotation_fallback():
+                    logger.info("retrying with the previous bridge token")
+                    delay = RECONNECT_MIN_DELAY
+                    continue
                 logger.error("the proxy rejected the bridge token - not retrying")
                 return 1
             if outcome == "ok":
@@ -388,6 +538,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--timeout", type=float, default=None, metavar="SECONDS",
         help=f"per-request timeout in seconds (default: {RELAY_TIMEOUT:g})",
+    )
+    parser.add_argument(
+        "--rotation-interval", type=float, default=None, metavar="SECONDS",
+        help="automatic bridge token rotation interval in seconds; 0 disables it "
+             "(config-file rotation only)",
     )
     parser.add_argument(
         "-c", "--config", metavar="PATH",
@@ -501,6 +656,22 @@ class BridgeSettings:
     provider_key: str = ""
     provider_key_env: str | None = None  # env var name when the key came from the environment
     timeout: float = RELAY_TIMEOUT
+    rotation_interval: float = 0.0
+
+
+def _rotation_interval(value: object) -> float:
+    """Validate a rotation interval in seconds without accepting booleans."""
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(value)
+        or value < 0
+    ):
+        raise BridgeTokenError(
+            "the bridge config key 'rotation_interval' must be a finite number "
+            "greater than or equal to 0"
+        )
+    return float(value)
 
 
 def load_bridge_config(path: str | Path) -> dict[str, Any]:
@@ -543,6 +714,8 @@ def load_bridge_config(path: str | Path) -> dict[str, Any]:
             raise BridgeTokenError(
                 "the bridge config key 'timeout' must be a number greater than 0"
             )
+    if "rotation_interval" in data:
+        _rotation_interval(data["rotation_interval"])
     if "token" in data and "token_env" in data:
         raise BridgeTokenError(
             "the bridge config must not contain both 'token' and 'token_env'"
@@ -605,6 +778,13 @@ def resolve_settings(
         if timeout <= 0:
             raise BridgeTokenError("the timeout must be greater than 0")
 
+    cli_rotation_interval = getattr(args, "rotation_interval", None)
+    rotation_interval = _rotation_interval(
+        cli_rotation_interval
+        if cli_rotation_interval is not None
+        else config.get("rotation_interval", 0.0)
+    )
+
     return BridgeSettings(
         proxy_url=proxy_url,
         provider_url=provider_url,
@@ -613,6 +793,7 @@ def resolve_settings(
         name=(args.name or config.get("name") or "").strip(),
         provider_insecure=bool(args.provider_insecure or config.get("provider_insecure", False)),
         timeout=float(timeout),
+        rotation_interval=rotation_interval,
         provider_key=provider_key,
         provider_key_env=provider_key_env,
     )
@@ -643,6 +824,7 @@ def write_bridge_config(path: str | Path, settings: BridgeSettings) -> None:
         else:
             document["provider_key"] = settings.provider_key
     document["timeout"] = settings.timeout
+    document["rotation_interval"] = settings.rotation_interval
     text = json.dumps(document, indent=2) + "\n"
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as handle:
@@ -660,6 +842,68 @@ def write_bridge_config(path: str | Path, settings: BridgeSettings) -> None:
             + " in plaintext (file mode 0600); prefer --token-env / --provider-key-env",
             file=sys.stderr,
         )
+
+
+def _atomic_write_bridge_config(path: Path, document: dict[str, Any]) -> None:
+    """Write a config document atomically with owner-only permissions."""
+    fd, tmp_name = tempfile.mkstemp(
+        dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp"
+    )
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(document, handle, indent=2)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        if os.name == "posix":
+            os.chmod(tmp_name, 0o600)
+        os.replace(tmp_name, path)
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
+def update_bridge_config_token(
+    path: str | Path, token: str | None, *, token_env: str | None = None
+) -> None:
+    """Atomically replace the bridge credential in an existing config file.
+
+    Exactly one of ``token`` and ``token_env`` must be supplied. Rotation from
+    an environment-based config writes the new plaintext token with mode 0600
+    and removes ``token_env``; passing the old environment name restores that
+    form during rollback. Other settings are preserved. Errors never contain
+    credential material (HARD-003).
+    """
+    path = Path(path)
+    if token_env is None:
+        if not isinstance(token, str) or not token.strip():
+            raise BridgeTokenError("a non-empty bridge token is required")
+        new_token = token
+        new_env = None
+    else:
+        if token is not None or not token_env.strip():
+            raise BridgeTokenError("exactly one bridge token source is required")
+        new_token = None
+        new_env = token_env.strip()
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise BridgeTokenError("cannot read a valid bridge config file") from None
+    if not isinstance(document, dict):
+        raise BridgeTokenError("the bridge config file must contain a JSON object")
+    if new_env is None:
+        document.pop("token_env", None)
+        document["token"] = new_token
+    else:
+        document.pop("token", None)
+        document["token_env"] = new_env
+    try:
+        _atomic_write_bridge_config(path, document)
+    except (OSError, TypeError, ValueError):
+        raise BridgeTokenError("cannot update the bridge config file") from None
 
 
 def _posix_detach(log_path: Path) -> None:
@@ -781,6 +1025,9 @@ def main(argv: list[str] | None = None) -> int:
                 file=sys.stderr,
             )
             return 1
+    config_rotation = (
+        args.config if args.token is None and args.token_env is None else None
+    )
     try:
         return asyncio.run(
             run_bridge(
@@ -791,6 +1038,9 @@ def main(argv: list[str] | None = None) -> int:
                 provider_insecure=settings.provider_insecure,
                 provider_key=settings.provider_key,
                 timeout=settings.timeout,
+                rotation_interval=settings.rotation_interval,
+                config_path=config_rotation,
+                token_env=settings.token_env if config_rotation else None,
             )
         )
     except KeyboardInterrupt:

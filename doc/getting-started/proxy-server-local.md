@@ -67,13 +67,13 @@ Every pipeline build produces `dist/roxyllm-<version>-py3-none-any.whl`
 (pure Python - one file for every architecture/OS with Python >= 3.11).
 
 ```bash
-python -m pip install roxyllm-0.3.2-py3-none-any.whl
+python -m pip install roxyllm-0.3.3-py3-none-any.whl
 ```
 
 Verify the installed CLI (the command is the same for pip, pipx and wheel):
 
 ```bash
-roxyllm proxy --version      # -> roxyllm 0.3.2
+roxyllm proxy --version      # -> roxyllm 0.3.3
 roxyllm proxy --help
 roxyllm bridge --help
 ```

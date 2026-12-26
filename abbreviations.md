@@ -7,6 +7,7 @@
 
 | Abbreviation | Expansion | Note |
 |---|---|---|
+| A2A | Agent-to-Agent | agent protocol comparison (Task #0090) |
 | ADR | Architecture Decision Record | governance/adr/ |
 | AI | Artificial Intelligence |  |
 | API | Application Programming Interface |  |
@@ -66,7 +67,9 @@
 | LAN | Local Area Network | host LAN IP for providers (Docker docs) |
 | LLM | Large Language Model |  |
 | MB | Megabyte | docker-compose mem_limit (512 MB) |
+| MCP | Model Context Protocol | LiteLLM and Kong gateway comparison (Task #0090) |
 | MFA | Multi-Factor Authentication |  |
+| MIT | Massachusetts Institute of Technology (MIT License) | software license name in the comparison (Task #0090) |
 | MR | Merge Request |  |
 | MTPLX | mtplx - local LLM runtime (provider slug) | provider adapter list (REQ-001, README) |
 | NAT | Network Address Translation | bridge docs: local providers behind NAT (Task #0015) |
@@ -81,6 +84,7 @@
 | PEP | Python Enhancement Proposal | pyproject metadata (PEP 639 license) |
 | PGP | Pretty Good Privacy | security.txt Encryption field (RFC 9116) |
 | PID | Process Identifier |  |
+| PII | Personally Identifiable Information | guardrail comparison (Task #0090) |
 | PNG | Portable Network Graphics |  |
 | POSIX | Portable Operating System Interface | file permission modes |
 | PP | Prompt processing | provider `usage.prompt_tokens` (Task #0087) |
@@ -97,12 +101,15 @@
 | SAST | Static Application Security Testing |  |
 | SBOM | Software Bill of Materials | CycloneDX |
 | SCA | Software Composition Analysis |  |
+| SCIM | System for Cross-domain Identity Management | LiteLLM Enterprise comparison (Task #0090) |
+| SDK | Software Development Kit | LiteLLM Python SDK comparison (Task #0090) |
 | SHA | Secure Hash Algorithm | SHA-256 key hashes |
 | SIEM | Security Information and Event Management | CRA product classes (doc/security/) |
 | SPDX | Software Package Data Exchange |  |
 | SQL | Structured Query Language |  |
 | SSE | Server-Sent Events | not used (buffered forwarding, no streaming) |
 | SSH | Secure Shell | rejected bridge option in ADR-0003 |
+| SSO | Single Sign-On | LiteLLM Enterprise comparison (Task #0090) |
 | SSRF | Server-Side Request Forgery |  |
 | STD | Standard (governance rule id, STD-NNN) | MAInu/governance |
 | STRIDE | Spoofing, Tampering, Repudiation, Information disclosure, Denial of service, Elevation of privilege |  |

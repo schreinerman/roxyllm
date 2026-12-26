@@ -6,6 +6,7 @@
 | 0.3-en (RoxyLLM 0.3.0) | 2026-12-25 | RoxyLLM project (MAInu agent, Task #0071: API key rotation and invalidation) |
 | 0.4-en (RoxyLLM 0.3.1) | 2026-12-26 | RoxyLLM project (MAInu agent, Task #0078) |
 | 0.5-en (RoxyLLM 0.3.2) | 2026-12-26 | RoxyLLM project (MAInu agent, Task #0086) |
+| 0.6-en (RoxyLLM 0.3.3) | 2026-12-26 | RoxyLLM project (MAInu agent, Task #0091) |
 
 ## 1 Introduction and Purpose
 

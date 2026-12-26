@@ -80,8 +80,8 @@ roxyllm proxy serve --port 8000 --web-port 8080
 ```
 
 Prefer a file over git? Every pipeline build publishes the wheel
-`dist/roxyllm-0.3.2-py3-none-any.whl` (pure Python, one file for every
-architecture/OS) - `pip install roxyllm-0.3.2-py3-none-any.whl` and you are
+`dist/roxyllm-0.3.3-py3-none-any.whl` (pure Python, one file for every
+architecture/OS) - `pip install roxyllm-0.3.3-py3-none-any.whl` and you are
 done. Running a server? See [Docker Compose](#deployment-docker-compose).
 
 ## Quickstart: bridge a local provider
@@ -112,7 +112,7 @@ background daemon (`-d`) - see the
 |---|---|---|
 | pip in a virtual environment | CLI and library in the active environment | `python -m pip install "git+https://github.com/schreinerman/roxyllm.git"` |
 | pipx | isolated CLI installation on your PATH | `pipx install "git+https://github.com/schreinerman/roxyllm.git"` |
-| Prebuilt wheel | offline / one-file installs, every OS+arch | `pip install roxyllm-0.3.2-py3-none-any.whl` |
+| Prebuilt wheel | offline / one-file installs, every OS+arch | `pip install roxyllm-0.3.3-py3-none-any.whl` |
 | Docker Compose | test/production servers | `cp .env.example .env` then `docker compose up -d --build` |
 | Source | development | `git clone ...` then `bash install.sh` |
 

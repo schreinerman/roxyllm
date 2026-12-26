@@ -7,6 +7,7 @@
 | Document | Audience | Content |
 |---|---|---|
 | [Marketing: overview diagram](marketing/overview.md) | Stakeholders / website | One-page graphic: the five connection flows (same-stack service, encrypted local access, OpenAI-compatible clients, outbound bridge, access keys by team group and role) |
+| [Marketing: market comparison](marketing/market-comparison.md) | Stakeholders / product owners | Sourced comparison of RoxyLLM with LiteLLM, OpenRouter, Portkey, Kong AI Gateway, and Helicone, including a detailed LiteLLM matrix (Task #0090) |
 | [Getting Started: proxy server, local (Python)](getting-started/proxy-server-local.md) | Operator | Install from source or wheel, register a provider, create account + key, serve, smoke-test |
 | [Getting Started: proxy server, Docker](getting-started/proxy-server-docker.md) | Operator | Compose stack: `.env`, build/start, verify, operate, backup, troubleshoot |
 | [Getting Started: bridge](getting-started/bridge.md) | Operator | Onboard a local LLM provider behind NAT/firewall via the outbound bridge |

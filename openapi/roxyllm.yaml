@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: RoxyLLM
-  version: 0.3.2
+  version: 0.3.3
   description: >
     Contract-first API (governance P-002) of the RoxyLLM HTTP surface
     (Task #0004, REQ-003/REQ-004). The proxy authenticates clients with its

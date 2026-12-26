@@ -6,6 +6,26 @@ comparison; a local tag does not imply that the tag was pushed.
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-26
+
+Comparison: `d5537d8eedacf16fcd991fdc0ae38b7c0364398c` (published tag `v0.3.2`)
+to the release commit tagged `v0.3.3`.
+
+### Added
+
+- Automatic interval-based rotation of dedicated bridge tokens for config-file
+  usage, with atomic credential updates, CLI precedence, and reconnect handling
+  (Task #0089).
+- A sourced market comparison of RoxyLLM, LiteLLM, and representative gateway
+  and aggregation products (Task #0090).
+
+### Changed
+
+- Synchronized the package, runtime, OpenCode plugin, and OpenAPI versions to
+  `0.3.3` (Task #0091).
+- Updated current installation, user, operations, market-comparison, and
+  requirement-mapping documentation and rebuilt the affected PDFs (Task #0091).
+
 ## [0.3.2] - 2026-12-26
 
 Comparison: `db70cc3efc48e61f1f2895768750930cf0b80258` (published tag `v0.3.1`)

@@ -7,4 +7,4 @@ registered provider credentials, and exports openconfig.json client
 configurations. See project/agent-memory/MISSION.md.
 """
 
-__version__ = "0.3.2"
+__version__ = "0.3.3"

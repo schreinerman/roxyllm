@@ -404,6 +404,39 @@ class ConfigStore:
         self._save()
         return record
 
+    def replace_bridge_token(
+        self, token_id: str, plaintext_token: str
+    ) -> BridgeTokenRecord:
+        """Replace one bridge token hash while preserving its record metadata.
+
+        Rotation keeps the token id, label and creation timestamp unchanged so
+        the bound provider id and all scanned models remain valid. Only the
+        new SHA-256 hash is persisted; the plaintext is never stored.
+        """
+        target_index = next(
+            (
+                index
+                for index, record in enumerate(self._data["bridge_tokens"])
+                if record.get("token_id") == token_id
+            ),
+            None,
+        )
+        if target_index is None:
+            raise StorageError("bridge token does not exist")
+        token_hash = hash_proxy_key(plaintext_token)
+        if any(record.get("token_hash") == token_hash for record in self._data["bridge_tokens"]):
+            raise StorageError("this bridge token is already registered")
+        record = BridgeTokenRecord.model_validate(self._data["bridge_tokens"][target_index])
+        updated = record.model_copy(update={"token_hash": token_hash})
+        previous = self._data["bridge_tokens"][target_index]
+        self._data["bridge_tokens"][target_index] = updated.model_dump(mode="json")
+        try:
+            self._save()
+        except StorageError:
+            self._data["bridge_tokens"][target_index] = previous
+            raise
+        return updated
+
     def resolve_bridge_token(self, plaintext_token: str) -> BridgeTokenRecord | None:
         """Look up a bridge token by its plaintext value (constant-time compare).
 

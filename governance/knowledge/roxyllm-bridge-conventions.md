@@ -9,7 +9,8 @@ title: roxyllm provider bridge conventions
 
 # roxyllm provider bridge conventions
 
-Facts learned while building the provider bridge (Task #0015, ADR-0003).
+Facts learned while building the provider bridge (Task #0015, ADR-0003),
+including automatic token rotation (Task #0089).
 Apply these in any follow-up work on the bridge (streaming, Web UI bridge
 management, multi-connection tokens).
 
@@ -24,6 +25,35 @@ management, multi-connection tokens).
   token exists), 1011 internal. Application range 4400-4499.
 - Frame content is NEVER logged (the hello carries the plaintext token);
   error paths log exception type names only (HARD-003).
+
+## Automatic bridge token rotation (Task #0089)
+
+- Rotation uses the existing authenticated WebSocket after `hello_ok`;
+  it does not create a new connection or use the proxy client API key
+  endpoint. Bridge -> proxy:
+  `{"type":"rotate_token","token":"<new-token>"}`. Proxy -> bridge:
+  `{"type":"token_rotated"}` on success or `{"type":"rotation_error"}`
+  on rejection. Error frames never contain frame content or token material.
+- `BridgeService.rotate_token` calls
+  `ConfigStore.replace_bridge_token`: only the dedicated token's SHA-256
+  hash changes. Token ID, label, creation timestamp, provider ID
+  `bridge-<token_id>`, scanned models, and account routing stay intact.
+  Plaintext is never stored in `config.json`, logged, listed, or returned
+  by the rotation response.
+- `rotation_interval` is a finite non-negative number of seconds in the
+  bridge config, default `0` (disabled). `--rotation-interval` overrides
+  the config value. Only a token sourced from the config file is rotated;
+  CLI `-t`/`--token-env` credentials remain authoritative and prevent
+  config rewriting.
+- The client atomically updates the config before requesting server
+  rotation, preserving other settings and mode `0600`. A config-backed
+  `token_env` becomes plaintext `token` with mode `0600`; explicit
+  rejection restores the environment-based form.
+- A config write failure skips the rotation request. Explicit rejection
+  rolls back the old credential. An unconfirmed rotation (timeout or
+  disconnect) retains the new config token and permits one previous-token
+  fallback on reconnect; an accepted reconnect clears it, and overlapping
+  rotations wait for that state to resolve.
 
 ## Provider record
 
@@ -77,10 +107,11 @@ management, multi-connection tokens).
 
 - Bridge config JSON (`-c/--config PATH`): keys `proxy_url`,
   `token`/`token_env`, `provider_url`, `name`, `provider_insecure`,
-  `provider_key`/`provider_key_env`, `timeout`. Unknown keys, wrong types
-  and the two mutually exclusive credential pairs are rejected; CLI
-  options override the file's values (`resolve_settings` is the single
-  merge point).
+  `provider_key`/`provider_key_env`, `timeout`, `rotation_interval`.
+  Unknown keys, wrong types and the two mutually exclusive credential pairs
+  are rejected; CLI options override the file's values (`resolve_settings`
+  is the single merge point). See the rotation section above for interval,
+  credential-source, atomic-update, and reconnect semantics.
 - `-w/--write-config PATH` writes the effective config and exits:
   env-based credentials as NAMES (`resolve_env=False` - the values are
   NOT read, so the file can be written from any shell), value-based ones
@@ -98,8 +129,10 @@ management, multi-connection tokens).
 
 ## Credential-class separation (enforced by tests)
 
-- A bridge token authenticates the WS hello ONLY: rejected (401) on
-  `/v1/*` and `/api/v1/*` (`test_bridge_server.py`).
+- A bridge token authenticates the WS connection (the initial hello and
+  subsequent rotation frames) only: it is rejected (401) on `/v1/*` and
+  `/api/v1/*` (`test_bridge_server.py`). It is distinct from a proxy client
+  API key; `/v1/apikey/rotate` rotates that client key, not a bridge token.
 - Nothing travels through the tunnel except the requests the proxy itself
   constructs: no client proxy key, no bridge token reaches the local
   provider (HARD-001, verified end-to-end in the integration test and the

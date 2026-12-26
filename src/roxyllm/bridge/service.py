@@ -96,6 +96,24 @@ class BridgeService:
             raise BridgeError(str(exc)) from exc
         return record, token
 
+    def rotate_token(
+        self, token_id: str, *, plaintext: str | None = None
+    ) -> tuple[BridgeTokenRecord, str]:
+        """Replace a token hash and return ``(record, plaintext)`` once.
+
+        The record id and metadata stay unchanged, which preserves the bound
+        provider id and scanned models. A generated token is used when no
+        plaintext is supplied; only its hash is persisted (HARD-003).
+        """
+        token = plaintext.strip() if plaintext is not None else generate_bridge_token()
+        if not token:
+            raise BridgeError("bridge token must not be empty")
+        try:
+            record = self.config.replace_bridge_token(token_id, token)
+        except StorageError as exc:
+            raise BridgeError(str(exc)) from exc
+        return record, token
+
     def get_token(self, token_id: str) -> BridgeTokenRecord | None:
         """The token record (hash only), or None when unknown/revoked."""
         return self.config.get_bridge_token(token_id)
