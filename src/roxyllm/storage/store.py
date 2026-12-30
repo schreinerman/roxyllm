@@ -311,18 +311,33 @@ class ConfigStore:
 
     # --- Proxy keys (REQ-003, REQ-004; hashes only) --------------------------
 
-    def add_proxy_key(self, plaintext_key: str, account_id: str, label: str = "") -> ProxyKeyRecord:
+    def add_proxy_key(
+        self,
+        plaintext_key: str,
+        account_id: str,
+        label: str = "",
+        *,
+        is_master: bool = False,
+    ) -> ProxyKeyRecord:
         """Store a proxy key as a SHA-256 hash bound to an account.
 
         The plaintext key is hashed, never stored, logged, or returned.
-        Fails if the account does not exist or the hash is already stored.
+        Fails if the account does not exist, the hash is already stored, or
+        the account already has a master key (Task #0099, ADR-0011).
         """
         if self.get_account(account_id) is None:
             raise StorageError(f"account {account_id} does not exist")
         key_hash = hash_proxy_key(plaintext_key)
         if any(record.get("key_hash") == key_hash for record in self._data["proxy_keys"]):
             raise StorageError("this proxy key is already registered")
-        record = ProxyKeyRecord(key_hash=key_hash, account_id=account_id, label=label)
+        if is_master and any(
+            record.get("account_id") == account_id and record.get("is_master", False)
+            for record in self._data["proxy_keys"]
+        ):
+            raise StorageError("account already has a master proxy key")
+        record = ProxyKeyRecord(
+            key_hash=key_hash, account_id=account_id, label=label, is_master=is_master
+        )
         self._data["proxy_keys"].append(record.model_dump(mode="json"))
         self._save()
         return record

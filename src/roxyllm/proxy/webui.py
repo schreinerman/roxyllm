@@ -42,18 +42,34 @@ Note: like ``server.py`` this module deliberately does NOT use
 signatures at definition time.
 """
 
+import base64
 from pathlib import Path
 
 from fastapi import APIRouter
 from fastapi.responses import HTMLResponse, RedirectResponse
 
+from roxyllm import __version__
+
 #: The single self-contained UI page (HTML + inline CSS + inline JS).
 WEBUI_PAGE_PATH = Path(__file__).resolve().parent / "webui" / "index.html"
+#: The packaged brand asset embedded as a data URI (no external request).
+WEBUI_LOGO_PATH = Path(__file__).resolve().parent / "webui" / "logo.svg"
 
 
 def _page_html() -> str:
-    """Read the UI page from the package (fails loudly when missing)."""
-    return WEBUI_PAGE_PATH.read_text(encoding="utf-8")
+    """Render the UI shell with its packaged logo and canonical version.
+
+    Both values are replaced server-side so the HTML file remains a static,
+    self-contained shell and installed wheels do not depend on the repository's
+    top-level ``logo/`` directory.
+    """
+    page = WEBUI_PAGE_PATH.read_text(encoding="utf-8")
+    logo_uri = "data:image/svg+xml;base64," + base64.b64encode(
+        WEBUI_LOGO_PATH.read_bytes()
+    ).decode("ascii")
+    return page.replace("{{ROXYLLM_VERSION}}", __version__).replace(
+        "{{ROXYLLM_LOGO_DATA_URI}}", logo_uri
+    )
 
 
 def _redirect_responses() -> dict:

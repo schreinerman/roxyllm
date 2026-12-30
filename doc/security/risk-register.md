@@ -9,6 +9,8 @@
 > allowlist controls without changing those inventories; see ADR-0008.
 > Task #0087 refresh (2026-12-26) documents the persistent usage store and
 > authenticated reset controls without changing the existing risk scores.
+> Task #0099 refresh (2026-12-30) adds R-011 for account master-token
+> compromise and records the verified registration boundary.
 > Companion documents: `threat-model.md`, `cybersec-check-report.md`,
 > `trivy-report.md`, `sbom.json`, `cvd-policy.md`.
 
@@ -24,6 +26,15 @@
 | R-008 | Dependency CVEs | — | — | Closed | Monitored | Task #0064 local evidence: pip-audit 2.10.1 reported no known vulnerabilities on source and local tag; Trivy 0.77.0 scans of the Trivy-generated reference SBOMs reported 0 vulnerabilities; Semgrep reported 0 findings. pip-audit-generated SBOMs have Trivy reports with no `Results`, so they are not clean-scan proof. Hosted exact-release pipelines remain unverified. SBOM: `sbom.json` (regenerate on every dependency change). |
 | R-009 | Provider echoes its credential in an error body | CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N | 5.3 | Medium | Mitigated | `redact_credential` removes every occurrence of the registered credential before any body reaches a client; adapter errors never include response bodies; regression test with an echoing stub proves it (HARD-003). |
 | R-010 | Bridge token plaintext exposure at creation | CVSS:3.1/AV:L/AC:H/PR:N/UI:R/S:U/C:L/I:N/A:N | 2.5 | Low | Mitigated | One-time delivery to the operator's terminal only; hash-only storage; token never logged, listed, or re-shown; revoke effective on the next relayed request. |
+| R-011 | Compromise of an account master token lets an attacker mint additional ordinary keys for that account | CVSS:3.1/AV:N/AC:H/PR:L/UI:N/S:U/C:L/I:L/A:N | 4.2 | Medium | In Progress | ADR-0011: one master per account; `POST /v1/keys` derives the account from the authenticated master; ordinary keys cannot register; masters cannot mint masters or access `/api/v1/*`; hash-only storage, one-time delivery, rotation, and revocation remain enforced. Residual risk requires owner monitoring. Task #0099 verification passed on 2026-12-30: 12 focused tests and the full suite (587 tests) passed, with Ruff and OpenAPI checks green. The risk remains In Progress for owner monitoring, not because verification is pending. |
+
+## Task #0099 account master-token review (2026-12-30)
+
+Task #0099 adds a delegated account-scoped registration capability. The new
+endpoint does not expose key listings, revocation, provider configuration, or
+the operator management API. The R-011 score covers compromise of a master
+token; the mitigations reduce privilege but do not make a leaked master
+harmless. No new unauthenticated endpoint or plaintext secret store is added.
 
 ## Task #0079 listener and allowlist review (2026-12-26)
 
@@ -72,7 +83,7 @@ with model reset, provider reset, and restart persistence.
 
 - Critical: 0
 - High: 0
-- Medium: 4 (R-002, R-004, R-006, R-009 — all mitigated or accepted with rationale)
+- Medium: 5 (R-002, R-004, R-006, R-009, R-011 — statuses and treatments are listed above)
 - Low: 5 (R-001, R-003, R-005, R-007, R-010)
 
 ## Unscored static-review observations — Task #0064

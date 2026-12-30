@@ -7,6 +7,7 @@
 | 0.4 (RoxyLLM 0.3.1) | 2026-12-26 | RoxyLLM project (MAInu agent, Task #0078) |
 | 0.5 (RoxyLLM 0.3.2) | 2026-12-26 | RoxyLLM project (MAInu agent, Task #0086) |
 | 0.6 (RoxyLLM 0.3.3) | 2026-12-26 | RoxyLLM project (MAInu agent, Task #0091) |
+| 0.7 (RoxyLLM 0.3.4) | 2026-12-30 | RoxyLLM project (MAInu agent, Task #0101: publish RoxyLLM 0.3.4) |
 
 This guide explains how to USE RoxyLLM: the concepts, the Web UI, the CLI,
 and how clients (humans and AI agents such as opencode) connect to it.
@@ -43,14 +44,14 @@ already run.
 | Provider | A registered LLM backend: type (oMLX, ollama, mtplx, vmlx, llama.cpp, lm-studio, vllm, bridge), base URL, and the provider's own credentials (stored write-only) |
 | Model | A model a provider exposes; discovered by scanning, with parameters (input/output modalities, attachment, context/output limits) |
 | Account | A selection of providers (and optionally explicit models) plus its proxy keys |
-| Proxy key | The credential a CLIENT presents to RoxyLLM (`Authorization: Bearer <key>`); stored as a SHA-256 hash only, generated keys are printed exactly once |
+| Proxy key | The credential a CLIENT presents to RoxyLLM (`Authorization: Bearer <key>`); stored as a SHA-256 hash only, generated keys are delivered exactly once at creation, registration, or rotation |
 | Management token | The OPERATOR credential for the Web UI and `/api/v1/*` (`LLMPROXY_MANAGEMENT_TOKEN`); separate from proxy keys |
 | Bridge token | A one-time credential (256-bit, hash-only) with which the `roxyllm bridge` CLI authenticates its outbound connection |
-| openconfig.json | The client export in the opencode config format: proxy baseURL, the client's own key, all reachable models with their parameters, and a default `model` entry (the account's default-model pick when set, Task #0051) |
+| openconfig.json | The client export in the opencode config format: proxy baseURL, the client's own key, all reachable models with their parameters, and a `default` model alias for the account's default-model pick when set (Task #0051, Task #0098) |
 
 Security model in one sentence: clients see only their account's models and
-their own key; providers see only RoxyLLM's forwarded requests; nobody ever
-sees another party's credentials.
+the proxy keys explicitly issued to them; providers see only RoxyLLM's
+forwarded requests; credentials are never forwarded between parties.
 
 ## 3 Install
 
@@ -167,9 +168,11 @@ roxyllm proxy account select <account_id> --provider-id <provider_id> ...
 #     change that makes it unreachable drops it (the export then falls
 #     back to the first reachable model in sorted order).
 
-# 4. Create a proxy key for the account - printed EXACTLY ONCE:
+# 4. Create proxy keys for the account - printed EXACTLY ONCE:
 roxyllm proxy key add <account_id> --label client-a
-roxyllm proxy key list                      # records only, no key material
+# Optional operator-provisioned account master (one per account):
+roxyllm proxy key add <account_id> --master --label account-master
+roxyllm proxy key list                      # records only, master=true/false, no key material
 
 # 5. Serve:
 roxyllm proxy serve --port 8000 --web-port 8080
@@ -198,6 +201,7 @@ roxyllm proxy serve --port 8000 --web-port 8080
 | `GET /v1/models` | proxy key | The account's reachable models |
 | `POST /v1/chat/completions` | proxy key | OpenAI-compatible chat completion, forwarded to the provider |
 | `GET /openconfig.json` | proxy key | Ready-to-use opencode config for this key |
+| `POST /v1/keys` | account master key | Register an ordinary key for the master's own account; returns the new key once |
 | `POST /v1/apikey/rotate` | current proxy key | Rotate only the current key; returns the new key once |
 | `DELETE /v1/apikey` | current proxy key | Invalidate only the current key |
 
@@ -205,12 +209,18 @@ roxyllm proxy serve --port 8000 --web-port 8080
 
 The `model` field of `/v1/chat/completions` accepts:
 
-- the **full reference** `<provider_id>/<model_id>` (e.g. `local-qwen/qwen3`),
-- a **bare model id or alias** that is unique inside the account's reachable
-  set (e.g. `qwen3` or `coder`), or
-- a **friendly selector** such as `Backend A/coder`, as returned by the
-  opencode export. `GET /v1/models` uses bare client handles as `id`, shows
-  aliases and marks the account default; it does not use raw provider ids.
+- the **provider-independent selector** `roxyllm/<handle>` returned by the
+  opencode export (or the deterministic collision-safe provider handle such as
+  `roxyllm-1/<handle>`),
+- a **bare unique client handle** such as `qwen3` or `coder`,
+- the **full internal reference** `<provider_id>/<model_id>` for compatibility,
+- a **legacy backend display selector** such as `Backend A/coder`, which remains
+  accepted but is not exported, or
+- a **bare model id or alias** that is unique inside the account's reachable set.
+
+`GET /v1/models` uses bare client handles as `id`, the logical provider handle
+as `owned_by` (normally `roxyllm`), shows aliases, and marks the account default.
+It does not expose backend provider names or raw provider ids.
 
 A bare name that matches nothing answers 403 ("not reachable" - no existence
 oracle); several matches answer 400 listing the account's own full references.
@@ -279,21 +289,54 @@ overwrite a different existing skill. No proxy key, provider credential, or
 bridge token is needed or handled by this command.
 
 The export contains the proxy's `baseURL` (with `/v1`), the client's own
-key, and all reachable models with their parameters. Provider and model map
-keys are friendly display labels/aliases, not raw provider ids; the root
-`model` selects the account default. It carries BOTH the legacy `provider`
-block (deprecated but still loaded by opencode v2.3.0) and the V2 `providers`
-block (V2 wins per provider when both are present); V2 `modelID` is the full
-internal reference, so routing is exact even when the same model id sits on
-several reachable providers. An account with no reachable models gets empty
-provider blocks and no `model` key.
+key, and all reachable models with their parameters. Exactly one logical V2
+`providers` block contains every reachable model; its key is normally `roxyllm`
+(or a deterministic collision-safe suffix such as `roxyllm-1`). For each
+concrete model, the map key, `name`, and `modelID` are the same unique client
+handle, not a backend provider name, raw provider id, or alias suffix. An
+additional entry named `default` has `name: "default"` and its `modelID` is the
+concrete handle of the reachable account default; it copies that model's
+capabilities and limits. The root `model` is `roxyllm/default` (or the
+collision-safe logical provider handle). The deprecated legacy `provider` block
+is not emitted. The forwarding resolver maps the default entry's `modelID` to
+the exact backend model inside the account's selection, even when several
+backends share the same model id. Legacy backend display selectors and full
+internal references remain accepted for compatibility but are not exported. An
+account with no reachable models gets `providers: {}` and no `model` key.
 
-### 6.4 Rotate or invalidate the current API key
+### 6.4 Register an ordinary key with an account master
+
+An operator provisions one master key per account through the CLI
+(`roxyllm proxy key add <account_id> --master`) or the management API
+(`is_master: true`). The Web UI and client-facing rotation/download workflows
+remain unchanged; only operator key provisioning gains `--master`. A second
+master for the same account is rejected.
+
+The master registers an ordinary key for its own account with:
+
+```bash
+curl --fail --show-error -X POST \
+  -H "Authorization: Bearer <account-master-key>" \
+  -H "Content-Type: application/json" \
+  -d '{"label": "client-b"}' \
+  http://127.0.0.1:8000/v1/keys
+```
+
+The `201` response contains the new plaintext key once in `api_key` and sends
+`Cache-Control: no-store`; only its SHA-256 hash is stored. The account is
+derived from the authenticated master, so the request accepts only an optional
+`label`. Caller-supplied account IDs, master flags, key values, or other extra
+fields are rejected. Missing or invalid credentials return 401; an ordinary
+key returns 403. A master cannot mint another master, list or revoke keys, or
+access `/api/v1/*`. Rotation preserves the master role.
+
+### 6.5 Rotate or invalidate the current API key
 
 A client can rotate or invalidate the key it is currently using. The old key
 stops working immediately; other keys of the same account and the operator
 management API are unchanged. The new plaintext key is returned exactly once,
-and only its SHA-256 hash is stored.
+and only its SHA-256 hash is stored. Rotation preserves `is_master`, so a
+master key retains its registration capability.
 
 The CLI reads the current key from `ROXYLLM_PROXY_KEY` (or another variable
 selected with `--key-env`), or from stdin with `--key-stdin`; do not put the
@@ -336,8 +379,9 @@ curl --fail --show-error -X DELETE \
   http://127.0.0.1:8000/v1/apikey
 ```
 
-After invalidation, use the operator key-creation workflow to issue a replacement
-key; the invalidated key cannot be used for another self-service request.
+After invalidation, use the account master's `POST /v1/keys` workflow or the
+operator key-creation workflow to issue a replacement key; the invalidated key
+cannot be used for another self-service request.
 
 ## 7 Bridging a Local Provider
 
@@ -387,7 +431,8 @@ Full guide: [Getting Started: bridge](../getting-started/bridge.md).
 
 | Symptom | Fix |
 |---|---|
-| HTTP 401 on `/v1/*` | Wrong/revoked proxy key; rotate a still-valid current key with `roxyllm apikey rotate`, or create a new key with the operator CLI |
+| HTTP 401 on `/v1/*` | Wrong/revoked proxy key; rotate a still-valid current key with `roxyllm apikey rotate`, or create a new key with the account master or operator CLI |
+| HTTP 403 on `POST /v1/keys` | Ordinary key used for delegated registration | Use the account master or ask the operator to register a key |
 | HTTP 401 on `/api/v1/*` or locked Web UI | Management token missing/wrong (`LLMPROXY_MANAGEMENT_TOKEN`) |
 | Model not reachable (403) | Model outside the account selection - fix with `account select` |
 | HTTP 503 "bridge offline" | Bridge not connected - check `roxyllm proxy bridge list`, restart the bridge |

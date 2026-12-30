@@ -6,6 +6,36 @@ comparison; a local tag does not imply that the tag was pushed.
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-12-30
+
+Comparison: `a26321d441a2d5efb031eeca52dfdf4ee70e5268` (published tag `v0.3.3`)
+to the release commit tagged `v0.3.4`.
+
+### Added
+
+- Buffered SSE provider responses now contribute final PP/TG usage; the Web UI
+  status includes compact K/M/B/T counts, accessible responsive states, and
+  packaged RoxyLLM branding (Tasks #0087, #0094, and #0096).
+- Provider-independent OpenCode routing with logical provider handles and
+  account-default aliases (Tasks #0093 and #0098; ADR-0009 and ADR-0010).
+- Operator-provisioned account master tokens can register ordinary keys only
+  within their own account (Task #0099; ADR-0011).
+- Re-create controls for proxy keys and bridge tokens preserve credential IDs
+  and metadata, invalidate old secrets, and provide one-time copyable
+  replacements (Task #0100).
+- Requirement traceability now covers the later bridge, listener, routing,
+  status, key lifecycle, OpenCode, branding, and packaging features
+  (Task #0095).
+
+### Changed
+
+- OpenCode V2 export emits one logical `providers` block with consistent
+  concrete handles and a reserved `default` entry (Task #0098).
+- Synchronized the package, runtime, OpenCode plugin, and OpenAPI versions to
+  `0.3.4` (Task #0101).
+- Updated current installation, user, operations, and requirement-mapping
+  documentation and rebuilt the affected PDFs (Task #0101).
+
 ## [0.3.3] - 2026-12-26
 
 Comparison: `d5537d8eedacf16fcd991fdc0ae38b7c0364398c` (published tag `v0.3.2`)

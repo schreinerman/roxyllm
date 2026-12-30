@@ -89,3 +89,11 @@ def test_source_distribution_manifest_includes_required_files() -> None:
     assert "include README.md" in manifest
     assert "include LICENSE" in manifest
     assert "recursive-include src/roxyllm/proxy/webui *.html" in manifest
+
+
+def test_webui_logo_is_included_in_distributions() -> None:
+    # Task #0094: the served data-URI logo must survive wheel/sdist installs.
+    package_data = _pyproject()["tool"]["setuptools"]["package-data"]["roxyllm"]
+    assert "proxy/webui/*.svg" in package_data
+    manifest = (PYPROJECT_PATH.parent / "MANIFEST.in").read_text(encoding="utf-8")
+    assert "recursive-include src/roxyllm/proxy/webui *.html *.svg" in manifest

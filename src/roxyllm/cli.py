@@ -31,7 +31,8 @@ usage: roxyllm <command> [options]
 commands:
   proxy   proxy / management CLI: serve, provider add/list/remove,
           model scan/params, account add/list/select/remove,
-          key add/list/revoke, bridge add/list/revoke (Task #0015)
+          key add/list/revoke (add supports --master, Task #0099),
+          bridge add/list/revoke (Task #0015)
   bridge  bridge CLI: connect a local LLM provider to the proxy over an
           outbound WebSocket (Task #0015, ADR-0003)
   download download client configurations (Task #0070)

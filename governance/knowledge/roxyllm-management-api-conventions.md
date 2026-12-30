@@ -43,7 +43,10 @@ start/stop).
   `PUT /api/v1/accounts/{id}/selection` (null keeps a field, `[]` clears
   it; the account's keys survive the change).
 - Proxy keys (REQ-003/REQ-004): `GET/POST /api/v1/keys` (GET filters with
-  `?account=<id>`), `DELETE /api/v1/keys/{key_id}` (204).
+  `?account=<id>`), `DELETE /api/v1/keys/{key_id}` (204). Task #0099/ADR-0011
+  adds operator-only `is_master` provisioning with one master per account and
+  master metadata in secret-free responses; duplicate masters answer 409. The
+  Web UI remains unchanged, and account masters never authenticate here.
 
 ## Error mapping (management routes)
 

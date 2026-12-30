@@ -1,13 +1,16 @@
 openapi: 3.1.0
 info:
   title: RoxyLLM
-  version: 0.3.3
+  version: 0.3.4
   description: >
     Contract-first API (governance P-002) of the RoxyLLM HTTP surface
     (Task #0004, REQ-003/REQ-004). The proxy authenticates clients with its
     own proxy keys (Bearer), resolves the account bound to the key, and
     forwards requests to the registered provider using the registered
     provider credential - the client key is never forwarded (HARD-001).
+    Account master keys can register ordinary keys with POST /v1/keys;
+    the account is derived server-side from the authenticated master and
+    the operation never mints another master (Task #0099, ADR-0011).
     Only /health, the Web UI routes (REQ-006, Task #0012 - the shell
     at /webui, /ui and / plus the Task #0035 forwards between them; the
     page itself carries no data) and the operator-supplied security.txt
@@ -18,10 +21,11 @@ info:
     bridge tokens. It authenticates the OPERATOR with a dedicated
     management token (Bearer, ADR-0002) - client proxy keys never grant
     management access. Provider credentials are write-only and plaintext
-    proxy keys are delivered exactly once at creation or rotation
-    (HARD-003/REQ-100). Clients can rotate or invalidate only their own
-    current key with POST /v1/apikey/rotate and DELETE /v1/apikey; these
-    self-service operations never grant management access.
+    proxy keys are delivered exactly once at creation, delegated registration
+    or rotation (HARD-003/REQ-100). Clients can rotate or invalidate only
+    their own current key with POST /v1/apikey/rotate and DELETE /v1/apikey;
+    rotation preserves the master flag and these self-service operations
+    never grant management access.
     The provider BRIDGE (Task #0015) brings local LLM providers behind
     NAT/firewalls into the proxy: the /api/v1/bridges endpoints manage
     bridge tokens (hash-only storage, one-time delivery like proxy keys).
@@ -254,11 +258,14 @@ paths:
         selection (HARD-004): only providers and models selected inside the
         account are listed. Client-facing ``id`` values are unique model
         handles (an operator alias when available, otherwise the model id),
-        never ``<provider_id>/<model_id>`` references. ``name`` and
-        ``aliases`` make the display name and aliases visible, ``default``
-        marks the account default, and the top-level ``default`` field is
-        the default handle (null when no model is reachable). Full
-        references remain accepted by chat completion for compatibility.
+        never ``<provider_id>/<model_id>`` references. ``owned_by`` is the
+        single logical client provider handle (normally ``roxyllm``, with a
+        deterministic collision-safe suffix when needed), not a backend
+        provider name or id. ``name`` and ``aliases`` make the display name
+        and aliases visible, ``default`` marks the account default, and the
+        top-level ``default`` field is the default handle (null when no model
+        is reachable). Full references remain accepted by chat completion for
+        compatibility.
       security:
         - HTTPBearer: []
       responses:
@@ -307,7 +314,11 @@ paths:
                           type: integer
                         owned_by:
                           type: string
-                          description: Display name of the provider, not its id.
+                          description: >
+                            Logical client provider handle (normally
+                            ``roxyllm``, with a deterministic collision-safe
+                            suffix when needed); never a backend provider name
+                            or id.
         "401":
           $ref: "#/components/responses/Unauthorized"
   /v1/chat/completions:
@@ -316,14 +327,16 @@ paths:
       summary: Forward a chat completion request to the provider (REQ-003)
       description: >
         Authenticates with the proxy key, checks that the requested model
-        (body field "model", format <provider_id>/<model_id> OR a bare
-        name that resolves to exactly one model of the account's selection
-        - a bare name matches the model id, an operator-defined alias
-        (Task #0019 ADR-0004 and Task #0032), or the unique client-facing
-        handle returned by /v1/models (Task #0054); an account-level binding
-        in "alias_targets", Task #0044, resolves a bound name to its bound
-        model even when several reachable models share the name) is
-        inside the account's selection (HARD-004), then forwards the
+        (body field "model" accepts the canonical logical-provider selector
+        (normally ``roxyllm/<handle>``), a bare unique client handle, a full
+        internal ``<provider_id>/<model_id>`` reference, or a legacy backend
+        display selector; bare model ids and operator-defined aliases resolve
+        to exactly one model of the account's selection (Task #0019 ADR-0004
+        and Task #0032), and the unique client-facing handle returned by
+        /v1/models is accepted (Task #0054); an account-level binding in
+        "alias_targets", Task #0044, resolves a bound name to its bound model
+        even when several reachable models share the name) is inside the
+        account's selection (HARD-004), then forwards the
         request to the provider's OpenAI-compatible endpoint using the
         registered provider credential. A bare name matching no reachable
         model answers 403 "not reachable" (no existence oracle); matching
@@ -347,12 +360,12 @@ paths:
                 model:
                   type: string
                   description: >
-                    Global model reference <provider_id>/<model_id>, a
-                    friendly <provider display name>/<model handle> selector
-                    from the opencode export, or a bare name (model id,
-                    operator-defined alias, or unique client handle, Task
-                    #0054) that matches exactly one model of the account's
-                    selection (Task #0019, ADR-0004).
+                    Canonical ``<logical-provider-handle>/<model-handle>``
+                    selector (normally ``roxyllm/<handle>``), a bare unique
+                    client handle, a full internal reference, or a legacy
+                    backend display selector. Bare model ids, operator-defined
+                    aliases, and unique client handles must match exactly one
+                    model of the account's selection (Tasks #0019/#0032/#0054).
               additionalProperties: true
       responses:
         "200":
@@ -415,23 +428,25 @@ paths:
         proxy key as apiKey (REQ-100 allows the account's own key in the
         export), and every model of the account with its parameters
         (input/output modalities, attachment, context/output limits).
-        Provider and model map keys are friendly, unique client handles;
-        display names include aliases, and the root ``model`` selects the
-        account default (Task #0054). V2 ``modelID`` retains the full
-        reference for exact routing. Only the account's selection is
-        exported (HARD-004); no provider
-        credential and no other key material is ever included (HARD-001,
-        HARD-003). An account that reaches no model gets empty provider
-        and providers objects and no model entry. The document carries
-        BOTH opencode config generations (Task #0017): the legacy
-        ``provider`` block (the format of the Task #0001 example, still
-        accepted by current opencode) and the V2-native ``providers``
-        block (the successor key of the latest opencode schema, with
-        ``package``/``settings``/``modelID``), so every opencode version
-        recognizes the exported providers. Served by the proxy listener AND
-        by the web interface (Task #0016): the web interface copy points
-        the baseURL at the PROXY port, so a client that downloads the
-        export through the Web UI is configured against the proxy.
+        Exactly one V2-native logical ``providers`` block contains every
+        reachable model; its key is normally ``roxyllm`` (or a deterministic
+        collision-safe suffix such as ``roxyllm-1``). The deprecated legacy
+        ``provider`` block is not emitted (Task #0098, ADR-0010). Concrete
+        model map keys, ``name`` values, and ``modelID`` values are the same
+        unique client handles. An additional models-map entry named ``default``
+        aliases the reachable account default: its ``modelID`` is that model's
+        concrete handle, and the root ``model`` is
+        ``<logical-provider-handle>/default``. OpenCode sends that concrete
+        handle to the forwarding resolver, which maps it to the exact backend
+        model inside the account selection. Legacy backend display selectors
+        and full references remain accepted for compatibility but are not
+        exported. Only the account's selection is exported (HARD-004); no
+        provider credential, backend provider name/id/URL, or other key
+        material is ever included (HARD-001, HARD-003). An account that reaches
+        no model gets ``providers: {}`` and no ``model`` entry. Served by the
+        proxy listener AND by the web interface (Task #0016): the web interface
+        copy points the baseURL at the PROXY port, so a client that downloads
+        the export through the Web UI is configured against the proxy.
       security:
         - HTTPBearer: []
       responses:
@@ -448,6 +463,49 @@ paths:
                 $ref: "#/components/schemas/OpenConfig"
         "401":
           $ref: "#/components/responses/Unauthorized"
+  /v1/keys:
+    post:
+      operationId: registerProxyKey
+      summary: Register an ordinary key with an account master key (Task #0099)
+      description: >
+        Authenticates with an account MASTER proxy key and creates an
+        ordinary proxy key bound to that same account. The account is derived
+        server-side from the authenticated master; caller-supplied account
+        identifiers, master flags and key values are rejected. Missing or
+        invalid credentials answer 401 and an ordinary account key answers
+        403. The new plaintext key is returned exactly once in ``api_key``;
+        only its SHA-256 hash is stored. This operation does not expose key
+        listing, revocation, provider configuration or the operator management
+        API (ADR-0011).
+      security:
+        - HTTPBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProxyKeyRegistration"
+      responses:
+        "201":
+          description: The ordinary key record and its one-time plaintext key.
+          headers:
+            Cache-Control:
+              description: Prevent caching of the one-time plaintext key.
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProxyKeyCreated"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The authenticated key is not an account master key.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /v1/apikey/rotate:
     post:
       operationId: rotateApiKey
@@ -455,8 +513,8 @@ paths:
       description: >
         Authenticates with the CURRENT proxy key and replaces only that
         key's stored hash with a newly generated high-entropy key. The
-        account binding, key id, label and other keys of the account stay
-        unchanged. The old key stops working immediately. The new plaintext
+        account binding, key id, label, master flag and other keys of the
+        account stay unchanged. The old key stops working immediately. The new plaintext
         key is returned exactly once in ``api_key``; only its SHA-256 hash is
         persisted. This self-service operation never grants management
         access.
@@ -864,7 +922,8 @@ paths:
       summary: List proxy key records (REQ-003/REQ-004)
       description: >
         Key records WITHOUT key material: never the plaintext key and not
-        even the hash. Optionally filtered by account.
+        even the hash. The non-secret ``is_master`` flag identifies the
+        account master key. Optionally filtered by account.
       security:
         - HTTPBearer: []
       parameters:
@@ -891,9 +950,11 @@ paths:
       description: >
         Generates a high-entropy key (or accepts an operator-supplied one
         via ``key`` - never taken from a URL or header log) and stores
-        only its SHA-256 hash. The plaintext is delivered EXACTLY ONCE in
-        the ``api_key`` field of this response (one-time delivery); it is
-        never stored, logged, listed, or shown again (HARD-003/REQ-100).
+        only its SHA-256 hash. The operator-only ``is_master`` flag provisions
+        the single account master key; a second master for the same account
+        answers 409. The plaintext is delivered EXACTLY ONCE in the
+        ``api_key`` field of this response (one-time delivery); it is never
+        stored, logged, listed, or shown again (HARD-003/REQ-100).
       security:
         - HTTPBearer: []
       requestBody:
@@ -922,11 +983,43 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: This proxy key is already registered.
+          description: This proxy key is already registered or the account already has a master key.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/keys/{key_id}/rotate:
+    post:
+      operationId: rotateProxyKey
+      summary: Re-create a proxy key for the Web UI (Task #0100)
+      description: >
+        Generates a replacement high-entropy key for an existing key ID and
+        stores only its SHA-256 hash. The key ID, account, label, creation
+        timestamp and master flag remain unchanged; the old key stops
+        authenticating immediately and every other key is unchanged. The
+        operator management token is required. The new plaintext key is
+        delivered exactly once in ``api_key`` and must be copied now.
+      security:
+        - HTTPBearer: []
+      parameters:
+        - $ref: "#/components/parameters/KeyId"
+      responses:
+        "200":
+          description: The preserved key record plus the one-time replacement key.
+          headers:
+            Cache-Control:
+              description: Prevent caching of the one-time plaintext key.
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProxyKeyCreated"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /api/v1/keys/{key_id}:
     delete:
       operationId: revokeProxyKey
@@ -1010,6 +1103,39 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/bridges/{token_id}/rotate:
+    post:
+      operationId: rotateBridge
+      summary: Re-create a bridge token for the Web UI (Task #0100)
+      description: >
+        Generates a replacement high-entropy token for an existing token ID
+        and stores only its SHA-256 hash. The token ID, label, creation
+        timestamp, provider ID, scanned models and account routing remain
+        unchanged. A live bridge is disconnected so the old token cannot
+        keep a session alive; the operator must reconnect with the new token.
+        The operator management token is required. The new plaintext token
+        is delivered exactly once in ``bridge_token`` and must be copied now.
+      security:
+        - HTTPBearer: []
+      parameters:
+        - $ref: "#/components/parameters/BridgeTokenId"
+      responses:
+        "200":
+          description: The preserved token record plus the one-time replacement token.
+          headers:
+            Cache-Control:
+              description: Prevent caching of the one-time plaintext token.
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BridgeTokenCreated"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /api/v1/bridges/{token_id}:
     delete:
       operationId: revokeBridge
@@ -1122,7 +1248,7 @@ components:
           type: string
     OpenConfig:
       type: object
-      required: [$schema, provider, providers]
+      required: [$schema, providers]
       properties:
         $schema:
           type: string
@@ -1130,74 +1256,35 @@ components:
         model:
           type: string
           description: >
-            Default client selector <provider display name>/<model handle>:
-            the account's ``default_model`` when it is set and reachable
-            (Task #0051), otherwise the first reachable model in sorted
-            order (Task #0054). The stored default remains a full reference;
-            the export translates it to the friendly handle. Absent when the
-            account reaches no model.
-        provider:
-          type: object
-          description: >
-            One block per provider with at least one reachable model, in
-            the opencode config format of the Task #0001 example (V1:
-            ``npm`` + ``options``). Map keys are friendly provider display
-            labels, not raw provider ids (Task #0054). The latest opencode
-            schema marks this key deprecated but still accepts it; the block
-            is kept so older opencode versions keep working (Task #0017).
-          additionalProperties:
-            $ref: "#/components/schemas/OpenConfigProvider"
+            Default client selector
+            ``<logical-provider-handle>/default`` (normally ``roxyllm/default``).
+            The ``default`` models-map entry aliases the account's reachable
+            ``default_model`` (Task #0051), or the deterministic first reachable
+            model when no default is set (Task #0054). Its ``modelID`` is the
+            concrete unique client handle, so OpenCode sends an already
+            resolvable handle to the proxy. Absent when the account reaches no
+            model.
         providers:
           type: object
           description: >
-            The SAME friendly provider/model keys in the opencode config
-            format V2 (Task #0017): the successor key of the latest opencode
-            schema - ``package`` instead of ``npm``, ``settings`` instead
-            of ``options``, and a per-model ``modelID`` carrying the FULL
-            reference <provider_id>/<model_id> for internal routing (opencode
-            sends it as the request's model field, so the proxy routes
-            unambiguously even when the same model id exists on several
-            reachable providers) plus ``capabilities`` (input/output
-            modalities). Emitted alongside ``provider``; both blocks carry
-            identical friendly provider/model keys, baseURL and apiKey.
-            Raw provider ids appear only in this internal routing field,
-            never in the client-facing map keys or display labels.
+            The single V2-native logical provider (Task #0098, ADR-0010), with
+            ``package``/``settings`` and no deprecated legacy ``provider``
+            block. Concrete model map keys, ``name`` values, and ``modelID``
+            values are the same unique client handles. The additional
+            ``default`` entry has ``name: default`` and the concrete default
+            handle as its ``modelID``. Backend provider names, raw ids, URLs,
+            and full references are not exported. Legacy backend display
+            selectors remain accepted by chat completion for compatibility but
+            are not emitted here.
           additionalProperties:
             $ref: "#/components/schemas/OpenConfigProviderV2"
-    OpenConfigProvider:
-      type: object
-      required: [npm, name, options, models]
-      properties:
-        npm:
-          type: string
-          const: "@ai-sdk/openai-compatible"
-        name:
-          type: string
-          description: Display name of the provider.
-        options:
-          type: object
-          required: [baseURL, apiKey]
-          properties:
-            baseURL:
-              type: string
-              description: The proxy's own base URL with the /v1 suffix.
-            apiKey:
-              type: string
-              description: The requesting client's own proxy key (REQ-100).
-        models:
-          type: object
-          description: >
-            Keyed by a globally unique client model handle (alias when
-            available, otherwise model id), shared with the V2 block.
-          additionalProperties:
-            $ref: "#/components/schemas/OpenConfigModel"
     OpenConfigProviderV2:
       type: object
       required: [name, package, settings, models]
       properties:
         name:
           type: string
-          description: Display name of the provider.
+          description: Logical client provider handle (normally ``roxyllm``).
         package:
           type: string
           const: "@ai-sdk/openai-compatible"
@@ -1215,8 +1302,10 @@ components:
         models:
           type: object
           description: >
-            Keyed by the same globally unique client model handle as V1;
-            ``modelID`` is the separate internal routing reference.
+            Keyed by the globally unique client model handle. Concrete entries
+            use the same handle for ``name`` and ``modelID``. The additional
+            ``default`` entry uses ``name: default`` and the concrete default
+            handle as ``modelID`` for account-scoped request resolution.
           additionalProperties:
             $ref: "#/components/schemas/OpenConfigModelV2"
     OpenConfigModelV2:
@@ -1226,16 +1315,18 @@ components:
         modelID:
           type: string
           description: >
-            The model id opencode sends to the provider (opencode config
-            format V2) - the FULL reference <provider_id>/<model_id>, so
-            the proxy routes unambiguously even when the same model id
-            exists on several reachable providers (Task #0017, closing
-            the ADR-0004 follow-up).
+            The bare unique client model handle opencode sends as the request's
+            ``model`` field (opencode config format V2). Concrete entries equal
+            the models-map key. The ``default`` entry instead carries the
+            concrete default handle, which the proxy resolves inside the
+            account selection (Tasks #0093 and #0098). Full internal references
+            and legacy backend display selectors remain accepted for
+            compatibility but are not exported.
         name:
           type: string
           description: >
-            Display label of the model, including its aliases when present
-            (model id if no display name exists).
+            The concrete model's unique client handle, or ``default`` for the
+            additional default-model alias entry (Task #0098).
         capabilities:
           type: object
           required: [input, output]
@@ -1250,42 +1341,6 @@ components:
               items:
                 type: string
                 enum: [text, image, audio, video]
-        limit:
-          type: object
-          description: Only the limits the model actually configures.
-          properties:
-            context:
-              type: integer
-              description: Max context tokens.
-            output:
-              type: integer
-              description: Max output tokens.
-    OpenConfigModel:
-      type: object
-      required: [name, modalities, attachment]
-      properties:
-        name:
-          type: string
-          description: >
-            Display label of the model, including its aliases when present
-            (model id if no display name exists).
-        modalities:
-          type: object
-          required: [input, output]
-          properties:
-            input:
-              type: array
-              items:
-                type: string
-                enum: [text, image, audio, video]
-            output:
-              type: array
-              items:
-                type: string
-                enum: [text, image, audio, video]
-        attachment:
-          type: boolean
-          description: Whether the model accepts attachments.
         limit:
           type: object
           description: Only the limits the model actually configures.
@@ -1540,12 +1595,24 @@ components:
         api_key:
           type: string
           description: The newly generated plaintext proxy key.
+    ProxyKeyRegistration:
+      type: object
+      description: >
+        Delegated registration input for Task #0099. Only an optional label
+        is accepted; the account and ordinary-key role come from the
+        authenticated master on the server.
+      additionalProperties: false
+      properties:
+        label:
+          type: string
+          default: ""
+          description: Human-readable label for the new ordinary key.
     ProxyKeyRecord:
       type: object
       description: >
         A proxy key record WITHOUT key material - never the plaintext key
         and not even the hash (least privilege; REQ-100).
-      required: [key_id, account_id, label, created_at]
+      required: [key_id, account_id, label, created_at, is_master]
       properties:
         key_id:
           type: string
@@ -1556,6 +1623,10 @@ components:
         created_at:
           type: string
           format: date-time
+        is_master:
+          type: boolean
+          default: false
+          description: True only for the operator-provisioned account master key.
     ProxyKeyCreate:
       type: object
       required: [account_id]
@@ -1572,6 +1643,12 @@ components:
           description: >
             Operator-supplied key; omitted = a high-entropy key is
             generated. Delivered exactly once in the creation response.
+        is_master:
+          type: boolean
+          default: false
+          description: >
+            Operator-only master provisioning (Task #0099). One master per
+            account; delegated registration always creates ordinary keys.
     ProxyKeyCreated:
       allOf:
         - $ref: "#/components/schemas/ProxyKeyRecord"

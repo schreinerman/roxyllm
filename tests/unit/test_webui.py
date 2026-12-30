@@ -18,8 +18,10 @@ Proves:
 
 from __future__ import annotations
 
+import base64
 import json
 import os
+import re
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -27,6 +29,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+import roxyllm
 from roxyllm.proxy.server import create_app
 from roxyllm.proxy.webui import WEBUI_PAGE_PATH
 from roxyllm.storage.store import ConfigStore, SecretsStore
@@ -89,6 +92,19 @@ def test_ui_is_served_by_the_proxy(environment) -> None:
 def test_ui_page_file_is_the_served_page() -> None:
     assert WEBUI_PAGE_PATH.is_file(), "Web UI page missing from the package"
     assert WEBUI_PAGE_PATH.read_text(encoding="utf-8").startswith("<!DOCTYPE html>")
+
+
+def test_ui_shows_logo_and_runtime_version(environment) -> None:
+    """Task #0094: the static shell shows the brand and canonical version."""
+    body = environment.client.get("/webui").text
+    assert 'class="brand-logo"' in body
+    assert 'alt="RoxyLLM logo"' in body
+    assert f"version {roxyllm.__version__}" in body
+    assert "{{ROXYLLM_VERSION}}" not in body
+    assert "{{ROXYLLM_LOGO_DATA_URI}}" not in body
+    match = re.search(r"data:image/svg\+xml;base64,([A-Za-z0-9+/=]+)", body)
+    assert match, "the logo must be embedded without an external request"
+    assert base64.b64decode(match.group(1)) == WEBUI_PAGE_PATH.with_name("logo.svg").read_bytes()
 
 
 def test_ui_entity_groups_start_closed(environment) -> None:
@@ -260,14 +276,17 @@ def test_full_configuration_flow_smoke(environment) -> None:
     assert response.status_code == 200, response.text
     document = response.json()
     assert document["$schema"] == "https://opencode.ai/config.json"
-    provider_block = document["provider"]["Stub Provider"]
-    assert provider_block["options"]["apiKey"] == api_key
-    assert provider_block["options"]["baseURL"].endswith("/v1")
+    provider_block = document["providers"]["roxyllm"]
+    assert provider_block["settings"]["apiKey"] == api_key
+    assert provider_block["settings"]["baseURL"].endswith("/v1")
     assert PROVIDER_CREDENTIAL not in response.text
-    assert set(provider_block["models"]) == {"meta-model", "plain-model"}
-    default_handle = document["model"].partition("/")[2]
-    assert default_handle in provider_block["models"]
-    assert document["providers"]["Stub Provider"]["models"][default_handle]["modelID"] in refs
+    assert "Stub Provider" not in response.text
+    assert provider_id not in response.text
+    assert set(provider_block["models"]) == {"meta-model", "plain-model", "default"}
+    assert document["model"] == "roxyllm/default"
+    default_entry = provider_block["models"]["default"]
+    assert default_entry["name"] == "default"
+    assert default_entry["modelID"] in {"meta-model", "plain-model"}
 
     # 7. The management token never authenticates on the client surface and
     #    the client key never authenticates on the management surface.

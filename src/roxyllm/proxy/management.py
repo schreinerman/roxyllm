@@ -18,8 +18,10 @@ Endpoints (all authenticated, HARD-002):
 - ``PUT /api/v1/accounts/{id}/selection``             - provider/model selection (REQ-004)
 - ``GET/POST /api/v1/keys``                           - proxy key list/add (REQ-003/004)
 - ``DELETE /api/v1/keys/{key_id}``                    - proxy key revoke (REQ-003/004)
+- ``POST /api/v1/keys/{key_id}/rotate``               - proxy key re-create (Task #0100)
 - ``GET/POST /api/v1/bridges``                        - bridge token list/create (Task #0015)
 - ``DELETE /api/v1/bridges/{token_id}``               - bridge token revoke (Task #0015)
+- ``POST /api/v1/bridges/{token_id}/rotate``          - bridge token re-create (Task #0100)
 - ``GET /api/v1/status``                              - status snapshot for the Web UI
   status page: diagram nodes + client activity per token endpoint (Task #0020)
 
@@ -97,23 +99,32 @@ class ManagementAuth:
     and never part of an error message (HARD-003).
     """
 
-    def __init__(self, token: str | None = None) -> None:
+    def __init__(self, token: str | None = None, *, config: ConfigStore | None = None) -> None:
         if token is None:
             token = os.environ.get(MANAGEMENT_TOKEN_ENV_VAR, "")
         self._token = token.strip() or None
+        self._config = config
 
     @property
     def configured(self) -> bool:
         """True when a management token is configured (operator can log in)."""
         return self._token is not None
 
-    def verify(self, presented: str | None) -> bool:
-        """Constant-time check of a presented bearer token (never logged)."""
+    def is_management_token(self, presented: str | None) -> bool:
+        """Return whether the presented value is the configured operator token."""
         if self._token is None or not presented:
             return False
         return hmac.compare_digest(
             self._token.encode("utf-8"), presented.encode("utf-8")
         )
+
+    def verify(self, presented: str | None) -> bool:
+        """Verify the operator token and reject proxy-key credential collisions."""
+        if not presented or not self.is_management_token(presented):
+            return False
+        if self._config is not None and self._config.resolve_proxy_key(presented) is not None:
+            return False
+        return True
 
 
 # --- Request / response models ---------------------------------------------------
@@ -213,6 +224,10 @@ class ProxyKeyCreate(BaseModel):
         default=None,
         description="Operator-supplied key; omitted = generated. Delivered exactly once.",
     )
+    is_master: bool = Field(
+        default=False,
+        description="Operator-only account master provisioning (Task #0099).",
+    )
 
 
 class ProviderPublic(BaseModel):
@@ -287,6 +302,7 @@ class ProxyKeyRecordPublic(BaseModel):
     account_id: str
     label: str
     created_at: datetime
+    is_master: bool
 
 
 class ProxyKeyCreated(ProxyKeyRecordPublic):
@@ -806,6 +822,7 @@ def build_management_router(
                 account_id=record.account_id,
                 label=record.label,
                 created_at=record.created_at,
+                is_master=record.is_master,
             )
             for record in accounts.list_keys(account)
         ]
@@ -827,12 +844,20 @@ def build_management_router(
             )
         try:
             plaintext = accounts.create_proxy_key(
-                payload.account_id, label=payload.label, plaintext=payload.key
+                payload.account_id,
+                label=payload.label,
+                plaintext=payload.key,
+                is_master=payload.is_master,
             )
         except AccountError as exc:
-            # Duplicate keys are a conflict; everything else is a bad request.
+            # Duplicate keys and a second account master are conflicts.
             # The message never contains key material (HARD-003).
-            status = 409 if "already registered" in str(exc) else 400
+            message = str(exc)
+            status = (
+                409
+                if "already registered" in message or "master proxy key" in message
+                else 400
+            )
             raise HTTPException(status_code=status, detail=str(exc)) from exc
         # One-time key delivery (ADR-0001): the plaintext is returned EXACTLY
         # ONCE here; only the SHA-256 hash is stored and it is never logged,
@@ -848,6 +873,41 @@ def build_management_router(
             account_id=record.account_id,
             label=record.label,
             created_at=record.created_at,
+            is_master=record.is_master,
+            api_key=plaintext,
+        )
+
+    @router.post(
+        "/keys/{key_id}/rotate",
+        response_model=ProxyKeyCreated,
+        operation_id="rotateProxyKey",
+        summary="Re-create a proxy key for the Web UI (Task #0100)",
+    )
+    def rotate_proxy_key(
+        key_id: str,
+        response: Response,
+        _: Annotated[None, Depends(require_operator)],
+    ) -> ProxyKeyCreated:
+        """Replace one key hash while preserving its record and metadata."""
+        if not any(record.key_id == key_id for record in accounts.list_keys()):
+            raise HTTPException(
+                status_code=404, detail=f"proxy key '{key_id}' does not exist"
+            )
+        try:
+            plaintext = accounts.rotate_key(key_id)
+        except AccountError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        record = next(
+            item for item in accounts.list_keys() if item.key_id == key_id
+        )
+        # The replacement secret must never be cached by a browser or proxy.
+        response.headers["Cache-Control"] = "no-store"
+        return ProxyKeyCreated(
+            key_id=record.key_id,
+            account_id=record.account_id,
+            label=record.label,
+            created_at=record.created_at,
+            is_master=record.is_master,
             api_key=plaintext,
         )
 
@@ -917,6 +977,43 @@ def build_management_router(
         # plaintext is returned EXACTLY ONCE here; only the SHA-256 hash is
         # stored and it is never logged, listed, or shown again
         # (REQ-100, HARD-003).
+        return BridgeTokenCreated(
+            token_id=record.token_id,
+            label=record.label,
+            created_at=record.created_at,
+            online=False,
+            provider_url=None,
+            bridge_token=plaintext,
+            bridge_url=_bridge_url(
+                request, bridge_port, bridge_host, bridge_shared
+            ),
+        )
+
+    @router.post(
+        "/bridges/{token_id}/rotate",
+        response_model=BridgeTokenCreated,
+        operation_id="rotateBridge",
+        summary="Re-create a bridge token for the Web UI (Task #0100)",
+    )
+    def rotate_bridge(
+        request: Request,
+        token_id: str,
+        response: Response,
+        _: Annotated[None, Depends(require_operator)],
+    ) -> BridgeTokenCreated:
+        """Replace one token hash and disconnect any live old-token session."""
+        if bridge_service.get_token(token_id) is None:
+            raise HTTPException(
+                status_code=404, detail=f"bridge token '{token_id}' does not exist"
+            )
+        try:
+            record, plaintext = bridge_service.rotate_token(token_id)
+        except BridgeError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        # A live connection authenticated with the old token must not survive
+        # re-creation. The provider record and scanned models stay intact.
+        bridge_registry.disconnect(token_id)
+        response.headers["Cache-Control"] = "no-store"
         return BridgeTokenCreated(
             token_id=record.token_id,
             label=record.label,

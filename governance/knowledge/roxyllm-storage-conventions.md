@@ -35,6 +35,10 @@ conventions in Tasks #0003-#0005.
 - Keys must be high-entropy (generate with `secrets` module in Task #0004).
 - `add_proxy_key` requires an existing account and rejects duplicates;
   `remove_account` cascades key records; `remove_provider` cascades models.
+- Task #0099/ADR-0011 adds backward-compatible `ProxyKeyRecord.is_master`
+  (default `false`), one-master-per-account enforcement, and rotation
+  preservation. The check retains the ConfigStore single-writer assumption and
+  is not multi-process atomic.
 - Provider credentials are NOT cascade-deleted by `remove_provider` (stores
   are independent) - the registration API must delete them explicitly.
 

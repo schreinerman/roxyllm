@@ -516,3 +516,18 @@ def test_webui_status_has_active_model_highlight(environment) -> None:
     assert "renderActiveModels" in body
     assert "node.model.active" in body
     assert "Currently used by clients" in body
+
+
+def test_webui_status_has_ux_accessibility_and_mobile_states(environment) -> None:
+    """Task #0096: the status view has an operator summary and usable states."""
+    body = environment.client.get("/ui").text
+    assert 'id="status-summary"' in body
+    assert 'id="status-error"' in body
+    assert 'id="status-announcer"' in body
+    assert 'id="graph-text-alternative"' in body
+    assert 'id="graph-scroll-hint"' in body
+    assert 'data-label="Active clients"' in body
+    assert 'data-label="Clients connected"' in body
+    assert 'role="button"' in body
+    assert 'aria-pressed' in body
+    assert 'addEventListener("keydown"' in body

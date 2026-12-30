@@ -1,6 +1,6 @@
 # ADR-0006: Friendly client model handles and default selection
 
-- Status: accepted
+- Status: superseded by ADR-0009 (2026-12-29)
 - Date: 2026-12-24
 - Task: #0054 (Model listing)
 - Governance: P-003, STD-001, P-001, P-002

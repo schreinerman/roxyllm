@@ -231,7 +231,9 @@ def _cmd_key_add(args: argparse.Namespace) -> int:
         if value is None:
             raise AccountError(f"environment variable '{args.key_env}' is not set")
         plaintext = value.strip() or None
-    key = service.create_proxy_key(args.account_id, label=args.label, plaintext=plaintext)
+    key = service.create_proxy_key(
+        args.account_id, label=args.label, plaintext=plaintext, is_master=args.master
+    )
     # One-time key delivery at creation: only the SHA-256 hash is stored,
     # the plaintext is never persisted, logged, or listed again (REQ-100).
     print(f"proxy key for account {account.name} ({account.id}):")
@@ -247,7 +249,11 @@ def _cmd_key_list(args: argparse.Namespace) -> int:
         print("no proxy keys")
         return 0
     for record in records:
-        print(f"{record.key_id}  account={record.account_id}  label={record.label or '-'}")
+        master = str(record.is_master).lower()
+        print(
+            f"{record.key_id}  account={record.account_id}  "
+            f"label={record.label or '-'}  master={master}"
+        )
     return 0
 
 
@@ -736,6 +742,11 @@ def build_parser() -> argparse.ArgumentParser:
     key_add = key_actions.add_parser("add", help="create a proxy key for an account")
     key_add.add_argument("account_id", help="account id")
     key_add.add_argument("--label", default="", help="human-readable label")
+    key_add.add_argument(
+        "--master",
+        action="store_true",
+        help="provision the account master key (one per account; Task #0099)",
+    )
     key_source = key_add.add_mutually_exclusive_group()
     key_source.add_argument(
         "--key-stdin",

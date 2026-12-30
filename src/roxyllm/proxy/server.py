@@ -21,6 +21,8 @@ Endpoints:
 - ``GET /openconfig.json``       - the openconfig.json client export
   (REQ-005): opencode config format, account-scoped models with their
   parameters, the proxy baseURL and the client's OWN proxy key.
+- ``POST /v1/keys``             - an account master registers an ordinary
+  key for its own account (Task #0099, ADR-0011).
 - ``/api/v1/*``                  - the management API for the Web UI
   (REQ-006, Task #0011): providers, models, accounts and proxy keys,
   authenticated with the operator's management token (ADR-0002); client
@@ -80,7 +82,7 @@ import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, Security
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from starlette.concurrency import run_in_threadpool
 
 from roxyllm import __version__
@@ -97,14 +99,14 @@ from roxyllm.providers.registry import (
 )
 from roxyllm.proxy.activity import ClientActivityTracker
 from roxyllm.proxy.forwarding import ForwardingError, RequestForwarder
-from roxyllm.proxy.management import ManagementAuth, build_management_router
+from roxyllm.proxy.management import ManagementAuth, ProxyKeyCreated, build_management_router
 from roxyllm.proxy.model_views import client_model_views, default_client_model
 from roxyllm.proxy.network import NetworkAllowlistMiddleware
 from roxyllm.proxy.openconfig import build_openconfig
 from roxyllm.proxy.security_headers import SecurityHeadersMiddleware
 from roxyllm.proxy.security_txt import build_security_txt_router
 from roxyllm.proxy.webui import build_webui_router
-from roxyllm.storage.store import ConfigStore, SecretsStore
+from roxyllm.storage.store import ConfigStore, SecretsStore, hash_proxy_key
 from roxyllm.storage.usage import TokenUsageStore
 
 # Bearer scheme; auto_error=False so the dependency answers with the
@@ -130,6 +132,14 @@ class ApiKeyRotated(BaseModel):
     """One-time plaintext delivery after rotating the current client key."""
 
     api_key: str
+
+
+class ProxyKeyRegistration(BaseModel):
+    """Label-only input for delegated ordinary-key registration (Task #0099)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    label: str = ""
 
 
 @dataclass(frozen=True)
@@ -289,6 +299,7 @@ def create_app(
     bridge_service = services.bridge_service
     activity = services.activity
     usage = services.usage
+    management_auth = ManagementAuth(management_token, config=config)
 
     # Task #0066: disable FastAPI's automatic documentation surface.
     app = FastAPI(
@@ -338,7 +349,12 @@ def create_app(
         every proxy key. Only the key ID and a privacy-safe client
         fingerprint are stored - never key material (HARD-003).
         """
-        session = accounts.authenticate(credentials.credentials if credentials else None)
+        presented = credentials.credentials if credentials else None
+        session = (
+            None
+            if management_auth.is_management_token(presented)
+            else accounts.authenticate(presented)
+        )
         if session is None:
             raise HTTPException(
                 status_code=401,
@@ -359,6 +375,20 @@ def create_app(
         request: Request,
     ) -> AuthenticatedSession:
         return _resolve_session(credentials, request)
+
+    def require_master_session(
+        credentials: Annotated[
+            HTTPAuthorizationCredentials | None, Security(_bearer_scheme)
+        ],
+        request: Request,
+    ) -> AuthenticatedSession:
+        """Require an account master before validating registration input."""
+        session = _resolve_session(credentials, request)
+        if not session.key_record.is_master:
+            raise HTTPException(
+                status_code=403, detail="account master proxy key required"
+            )
+        return session
 
     def require_export_request(
         credentials: Annotated[
@@ -406,7 +436,7 @@ def create_app(
                 "default": view is default,
                 "object": "model",
                 "created": int(view.model.created_at.timestamp()),
-                "owned_by": view.provider.name or view.provider_handle,
+                "owned_by": view.provider_handle,
             }
             for view in views
         ]
@@ -497,6 +527,41 @@ def create_app(
         )
 
     @app.post(
+        "/v1/keys",
+        response_model=ProxyKeyCreated,
+        status_code=201,
+        operation_id="registerProxyKey",
+        summary="Register an ordinary key with an account master key (Task #0099)",
+    )
+    def register_proxy_key(
+        payload: ProxyKeyRegistration,
+        session: Annotated[AuthenticatedSession, Depends(require_master_session)],
+        response: Response,
+    ) -> ProxyKeyCreated:
+        """Create an ordinary key for the authenticated master's account."""
+        try:
+            plaintext = accounts.create_proxy_key(
+                session.account.id, label=payload.label, is_master=False
+            )
+        except AccountError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        key_hash = hash_proxy_key(plaintext)
+        record = next(
+            item
+            for item in accounts.list_keys(session.account.id)
+            if item.key_hash == key_hash
+        )
+        response.headers["Cache-Control"] = "no-store"
+        return ProxyKeyCreated(
+            key_id=record.key_id,
+            account_id=record.account_id,
+            label=record.label,
+            created_at=record.created_at,
+            is_master=record.is_master,
+            api_key=plaintext,
+        )
+
+    @app.post(
         "/v1/apikey/rotate",
         operation_id="rotateApiKey",
         summary="Rotate the current client proxy key (Task #0071)",
@@ -538,7 +603,7 @@ def create_app(
                 accounts=accounts,
                 discovery=discovery,
                 secrets=secrets,
-                auth=ManagementAuth(management_token),
+                auth=management_auth,
                 bridge_service=bridge_service,
                 bridge_registry=bridge_registry,
                 client_factory=client_factory,

@@ -242,6 +242,7 @@ class AccountService:
         *,
         label: str = "",
         plaintext: str | None = None,
+        is_master: bool = False,
     ) -> str:
         """Create a proxy key for an account and return the plaintext ONCE.
 
@@ -249,13 +250,14 @@ class AccountService:
         ``secrets`` module. Only the SHA-256 hash is stored; the plaintext
         is returned to the caller exactly once (key delivery at creation)
         and never persisted, logged, or listed again (REQ-100, HARD-003).
+        ``is_master`` is reserved for operator provisioning (Task #0099).
         """
         self._require_account(account_id)
         key = plaintext.strip() if plaintext else generate_proxy_key()
         if not key:
             raise AccountError("proxy key must not be empty")
         try:
-            self.config.add_proxy_key(key, account_id, label=label)
+            self.config.add_proxy_key(key, account_id, label=label, is_master=is_master)
         except StorageError as exc:
             raise AccountError(str(exc)) from exc
         return key

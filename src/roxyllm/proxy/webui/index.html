@@ -29,6 +29,8 @@
            display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
   header h1 { font-size: 18px; margin: 0 16px 0 0; }
   header h1 .sub { color: var(--muted); font-weight: 400; font-size: 13px; }
+  header .brand-logo { display: block; width: 48px; height: 48px; flex: 0 0 auto; }
+  header .version { flex: 0 0 auto; }
   nav { display: flex; gap: 4px; flex-wrap: wrap; }
   nav a { color: var(--muted); text-decoration: none; padding: 4px 10px;
           border-radius: 6px; font-size: 14px; }
@@ -100,8 +102,10 @@
   .alias-row select { max-width: 460px; }
   .keypanel { border: 1px solid var(--warn); border-radius: 8px; padding: 12px 14px;
               margin-top: 12px; background: rgba(217, 161, 60, 0.08); }
-  .keypanel .row { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
-  .keypanel input { font-family: var(--mono); }
+  .keypanel .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+  .keypanel input { font-family: var(--mono); flex: 1 1 240px; min-width: 0; }
+  textarea.clipboard-helper { position: fixed; left: -10000px; top: 0;
+                              width: 1px; height: 1px; opacity: 0; }
   details { margin-top: 8px; }
   details summary { cursor: pointer; color: var(--accent); font-size: 14px; }
   .paramform { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end;
@@ -112,7 +116,7 @@
   button:disabled { opacity: 0.5; cursor: not-allowed; }
   footer { color: var(--muted); font-size: 12px; text-align: center; padding: 10px; }
   /* Status page (Task #0020): interactive node diagram + client table. */
-  #graph-wrap { overflow: auto; border: 1px solid var(--border); border-radius: 8px;
+  #graph-wrap { overflow: auto; max-width: 100%; border: 1px solid var(--border); border-radius: 8px;
                 background: var(--panel2); margin-top: 10px; }
   #graph { display: block; touch-action: none; }
   #graph .edge { fill: none; stroke: var(--border); stroke-width: 1.5; }
@@ -136,18 +140,54 @@
   #graph .node text.sub { fill: var(--muted); font-size: 11px; }
   #graph .colhead { fill: var(--muted); font: 600 12px system-ui, sans-serif;
                     text-transform: uppercase; letter-spacing: 0.06em; }
-  #status-meta { color: var(--muted); font-size: 13px; margin-top: 6px; }
-  #node-detail { margin-top: 12px; }
+  #status-meta { color: var(--muted); font-size: 13px; margin-top: 6px; overflow-wrap: anywhere; }
+  #status-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+                    gap: 8px; margin: 12px 0 0; }
+  .status-summary-card { background: var(--panel2); border: 1px solid var(--border);
+                         border-radius: 8px; padding: 10px 12px; margin: 0; }
+  .status-summary-card dt { color: var(--muted); font-size: 12px; }
+  .status-summary-card dd { margin: 2px 0 0; font-size: 22px; font-weight: 700; line-height: 1.2;
+                            overflow-wrap: anywhere; }
+  #status-error { margin: 10px 0 0; padding: 10px 12px; border: 1px solid var(--err);
+                  border-radius: 8px; color: var(--err); background: rgba(224, 92, 92, 0.08);
+                  overflow-wrap: anywhere; }
+  #graph-wrap:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+  #graph .node:focus { outline: none; }
+  #graph .node:focus rect { stroke: var(--accent); stroke-width: 3; }
+  #graph-scroll-hint { display: block; margin: 8px 0 0; }
+  #graph-text-alternative { margin-top: 10px; }
+  #graph-text-alternative > summary { padding: 10px 0; }
+  #graph-text ul { margin: 8px 0 0; padding-left: 20px; }
+  #graph-text li { margin: 4px 0; overflow-wrap: anywhere; }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+             overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+  @media (min-width: 600px) {
+    #status-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    #graph-scroll-hint { display: block; }
+  }
+  @media (min-width: 1024px) {
+    #status-summary { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+    #graph-scroll-hint { display: none; }
+  }
   @media (max-width: 600px) {
-    #usage-table table, #usage-table tbody, #usage-table tr, #usage-table td { display: block; width: 100%; }
-    #usage-table .usage-header { display: none; }
-    #usage-table tr { border: 1px solid var(--border); border-radius: 8px;
-                      margin-top: 8px; padding: 6px; }
-    #usage-table td { border: 0; padding: 4px 6px; overflow-wrap: anywhere; }
-    #usage-table td::before { content: attr(data-label) ": "; color: var(--muted);
-                              font-size: 12px; }
-    #usage-table td[data-label="PP"]::before,
-    #usage-table td[data-label="TG"]::before { content: ""; }
+    header { padding: 10px 12px; }
+    #loginbar { width: 100%; margin-left: 0; flex-wrap: wrap; }
+    #loginbar input { flex: 1 1 160px; width: auto; min-width: 0; }
+    #status { min-width: 0; }
+    #usage-table table, #usage-table tbody, #usage-table tr, #usage-table td,
+    #active-model-table table, #active-model-table tbody, #active-model-table tr, #active-model-table td,
+    #client-table table, #client-table tbody, #client-table tr, #client-table td { display: block; width: 100%; }
+    #usage-table .usage-header, #active-model-table .status-table-header,
+    #client-table .status-table-header { display: none; }
+    #usage-table tr, #active-model-table tr, #client-table tr { border: 1px solid var(--border);
+                      border-radius: 8px; margin-top: 8px; padding: 6px; }
+    #usage-table td, #active-model-table td, #client-table td { border: 0; padding: 4px 6px;
+                      overflow-wrap: anywhere; }
+    #usage-table td::before, #active-model-table td::before, #client-table td::before {
+                      content: attr(data-label) ": "; color: var(--muted); font-size: 12px; }
+    #usage-table td[data-label="PP"]::before, #usage-table td[data-label="TG"]::before,
+    #active-model-table td[data-label="PP"]::before, #active-model-table td[data-label="TG"]::before,
+    #client-table td[data-label="PP"]::before, #client-table td[data-label="TG"]::before { content: ""; }
   }
   .legend { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 8px;
             color: var(--muted); font-size: 12px; }
@@ -162,7 +202,9 @@
 <body>
 
 <header>
+  <img class="brand-logo" src="{{ROXYLLM_LOGO_DATA_URI}}" alt="RoxyLLM logo" width="48" height="48">
   <h1>RoxyLLM <span class="sub">operator configuration</span></h1>
+  <span class="badge version">version {{ROXYLLM_VERSION}}</span>
   <nav id="nav" hidden>
     <a href="#providers">Providers</a>
     <a href="#accounts">Accounts</a>
@@ -303,14 +345,31 @@
   <section id="status-page" hidden>
     <h2>Status</h2>
     <p class="hint">Live connection map: which tokens, accounts, models and
-    providers are connected. Click a token to highlight its complete
-    backward path (account, providers, reachable models) and see the
-    machines connected to it; click any node to highlight its
-    connections, drag nodes to rearrange. The page refreshes automatically
-    every few seconds and updates as soon as the configuration changes -
-    also when the change was made by the CLI in another process.</p>
+    providers are connected. Click or keyboard-select a token to highlight its
+    complete backward path (account, providers, reachable models) and see the
+    machines connected to it; drag nodes to rearrange. The page refreshes
+    automatically every few seconds and updates as soon as the configuration
+    changes - also when the change was made by the CLI in another process.</p>
+    <p id="status-loading" class="hint" hidden>Loading status...</p>
+    <div id="status-error" role="alert" hidden></div>
+    <div id="status-announcer" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+    <h3>Overview</h3>
+    <dl id="status-summary" aria-label="Status summary">
+      <div class="status-summary-card"><dt>Providers</dt><dd id="summary-providers">-</dd></div>
+      <div class="status-summary-card"><dt>Models</dt><dd id="summary-models">-</dd></div>
+      <div class="status-summary-card"><dt>Accounts</dt><dd id="summary-accounts">-</dd></div>
+      <div class="status-summary-card"><dt>Token endpoints</dt><dd id="summary-keys">-</dd></div>
+      <div class="status-summary-card"><dt>Active clients</dt><dd id="summary-clients">-</dd></div>
+    </dl>
     <div id="status-meta" class="mono"></div>
-    <div id="graph-wrap"><svg id="graph"></svg></div>
+    <p id="graph-scroll-hint" class="hint">Scroll horizontally to see the complete connection graph. Use Tab to reach graph nodes and Enter or Space to select one.</p>
+    <div id="graph-wrap" tabindex="0" role="region" aria-label="Connection graph" aria-describedby="graph-scroll-hint">
+      <svg id="graph" role="group" aria-label="Connection graph nodes"></svg>
+    </div>
+    <details id="graph-text-alternative">
+      <summary>Text alternative: connection graph</summary>
+      <div id="graph-text"></div>
+    </details>
     <div class="legend">
       <span class="lp">Providers</span><span class="lm">Models</span>
       <span class="la">Accounts</span><span class="lk">Tokens (proxy keys)</span>
@@ -320,7 +379,7 @@
     <h3>Models currently used by clients</h3>
     <p class="hint">Resolved models from forwarded chat completion requests seen
     within the activity window. Active model nodes are highlighted and labelled
-    with their client count; this table is the text alternative to the diagram.</p>
+    with their client count; this table lists the active models in text form.</p>
     <div id="active-model-table"></div>
     <h3>Persistent token usage (PP / TG)</h3>
     <p class="hint">PP = prompt processing (provider usage.prompt_tokens); TG = token generated
@@ -360,6 +419,7 @@ const state = {
   status: null,           // last /api/v1/status snapshot
   statusPrev: "",         // JSON of the last snapshot without generated_at
   statusTimer: null,      // auto-refresh interval handle
+  statusPollActive: false, // prevents overlapping status requests
   graphPos: {},           // node id -> {x, y} (survives re-renders)
   openGroups: new Set(),  // entity group keys explicitly opened by the operator
   selectedNode: null,     // node id of the highlighted node (or null)
@@ -369,6 +429,35 @@ const state = {
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g,
   (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+
+function formatTokenCount(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number) || number < 1000) return String(value ?? "");
+  const units = [
+    { threshold: 1000, suffix: "K" },
+    { threshold: 1000000, suffix: "M" },
+    { threshold: 1000000000, suffix: "B" },
+    { threshold: 1000000000000, suffix: "T" },
+  ];
+  let unitIndex = 0;
+  for (let index = 0; index < units.length; index += 1) {
+    if (number >= units[index].threshold) unitIndex = index;
+  }
+  let rounded = Math.round((number / units[unitIndex].threshold) * 10) / 10;
+  // Rounding 999.999... must not produce 1000K, 1000M, or 1000B.
+  if (rounded >= 1000 && unitIndex < units.length - 1) {
+    unitIndex += 1;
+    rounded = Math.round((number / units[unitIndex].threshold) * 10) / 10;
+  }
+  const label = Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+  return label + units[unitIndex].suffix;
+}
+
+function tokenCount(value) {
+  const raw = String(value ?? "");
+  return '<span class="token-count" title="Exact count: ' + esc(raw) + '">' +
+    esc(formatTokenCount(value)) + "</span>";
+}
 
 /* Task #0067: one native <details> group per provider, account, key or bridge.
    A new group is closed unless the operator explicitly opened it before. */
@@ -411,6 +500,35 @@ async function api(method, path, body) {
     throw new Error(detail);
   }
   return data;
+}
+
+/* Copy with the async Clipboard API when available, then fall back to a
+   temporary selection for browsers or insecure contexts without it. */
+async function copyText(text) {
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch (err) {
+      // The selection fallback below also covers denied clipboard permission.
+    }
+  }
+  const helper = document.createElement("textarea");
+  helper.className = "clipboard-helper";
+  helper.value = text;
+  helper.setAttribute("readonly", "");
+  helper.setAttribute("aria-hidden", "true");
+  try {
+    document.body.appendChild(helper);
+    helper.focus();
+    helper.select();
+    helper.setSelectionRange(0, helper.value.length);
+    return document.execCommand("copy");
+  } catch (err) {
+    return false;
+  } finally {
+    helper.remove();
+  }
 }
 
 /* --- Login / lock (ADR-0002: dedicated management token) --------------- */
@@ -845,6 +963,8 @@ function renderKeys() {
       '<span class="badge">' + esc(k.label || "-") + "</span> " +
       '<span class="muted">' + esc(new Date(k.created_at).toLocaleString()) + "</span></summary>" +
       '<div class="group-body"><div class="actions">' +
+      '<button class="small" data-recreate-key="' + esc(k.key_id) +
+      '">Re-create</button>' +
       '<button class="small danger" data-key="' + esc(k.key_id) +
       '">Revoke</button></div></div>';
     const btn = card.querySelector("[data-key]");
@@ -856,11 +976,48 @@ function renderKeys() {
         setStatus("key revoked", "ok");
       } catch (err) { setStatus(err.message, "err"); }
     });
+    const recreateBtn = card.querySelector("[data-recreate-key]");
+    recreateBtn.addEventListener("click", async () => {
+      if (!confirm("Re-create this proxy key? The current key stops working immediately.")) return;
+      try {
+        const created = await api("POST", "/api/v1/keys/" +
+          encodeURIComponent(recreateBtn.dataset.recreateKey) + "/rotate");
+        await refreshAll();
+        const refreshedCard = Array.from(document.querySelectorAll("[data-recreate-key]"))
+          .find((button) => button.dataset.recreateKey === recreateBtn.dataset.recreateKey)
+          ?.closest(".entity-group");
+        showCreatedKey(created, refreshedCard);
+        setStatus("proxy key re-created", "ok");
+      } catch (err) { setStatus("key re-creation failed: " + err.message, "err"); }
+    });
     root.appendChild(card);
   }
 }
 
-function showCreatedKey(created) {
+function showRecreatedSecret(card, kind, secret) {
+  if (!card) return;
+  const label = kind === "key" ? "proxy key" : "bridge token";
+  const panel = document.createElement("div");
+  panel.className = "keypanel recreated-secret";
+  panel.dataset.recreatedSecret = kind;
+  panel.innerHTML =
+    "<strong>New " + label + " - delivered EXACTLY ONCE.</strong> " +
+    "Copy it now: only its hash is stored and it is never shown again." +
+    '<div class="row"><input class="mono" readonly aria-label="New ' + label +
+    '" value="' + esc(secret) + '">' +
+    '<button type="button" class="small" data-copy-recreated-secret>Copy</button></div>';
+  panel.querySelector("[data-copy-recreated-secret]").addEventListener("click", async () => {
+    const copied = await copyText(secret);
+    const copiedMessage = kind === "key" ? "key copied" : "token copied";
+    setStatus(
+      copied ? copiedMessage : "copy failed - select the secret manually",
+      copied ? "ok" : "err"
+    );
+  });
+  card.querySelector(".group-body").appendChild(panel);
+}
+
+function showCreatedKey(created, card) {
   state.lastKey = created.api_key;
   $("oc-key").value = created.api_key;
   const panel = $("key-created");
@@ -871,11 +1028,13 @@ function showCreatedKey(created) {
     '<div class="row"><input class="mono" readonly value="' + esc(created.api_key) + '">' +
     '<button class="small" id="copy-key">Copy</button></div>';
   panel.querySelector("#copy-key").addEventListener("click", async () => {
-    try {
-      await navigator.clipboard.writeText(created.api_key);
-      setStatus("key copied", "ok");
-    } catch (err) { setStatus("copy failed - select the key manually", "err"); }
+    const copied = await copyText(created.api_key);
+    setStatus(
+      copied ? "key copied" : "copy failed - select the key manually",
+      copied ? "ok" : "err"
+    );
   });
+  showRecreatedSecret(card, "key", created.api_key);
 }
 
 /* --- Bridge tokens (Task #0031: Web UI management of /api/v1/bridges) ---- */
@@ -898,6 +1057,8 @@ function renderBridges() {
           (b.provider_url ? ' <span class="muted mono">' + esc(b.provider_url) + "</span>" : "")
         : '<span class="badge">offline</span>') + "</summary>" +
       '<div class="group-body"><div class="actions">' +
+      '<button class="small" data-recreate-bridge="' + esc(b.token_id) +
+      '">Re-create</button>' +
       '<button class="small danger" data-bridge="' + esc(b.token_id) +
       '">Revoke</button></div></div>';
     const btn = card.querySelector("[data-bridge]");
@@ -910,11 +1071,26 @@ function renderBridges() {
         setStatus("bridge token revoked", "ok");
       } catch (err) { setStatus(err.message, "err"); }
     });
+    const recreateBtn = card.querySelector("[data-recreate-bridge]");
+    recreateBtn.addEventListener("click", async () => {
+      if (!confirm("Re-create this bridge token? A live bridge is disconnected " +
+          "and the current token stops working immediately.")) return;
+      try {
+        const created = await api("POST", "/api/v1/bridges/" +
+          encodeURIComponent(recreateBtn.dataset.recreateBridge) + "/rotate");
+        await refreshAll();
+        const refreshedCard = Array.from(document.querySelectorAll("[data-recreate-bridge]"))
+          .find((button) => button.dataset.recreateBridge === recreateBtn.dataset.recreateBridge)
+          ?.closest(".entity-group");
+        showCreatedBridge(created, refreshedCard);
+        setStatus("bridge token re-created", "ok");
+      } catch (err) { setStatus("bridge re-creation failed: " + err.message, "err"); }
+    });
     root.appendChild(card);
   }
 }
 
-function showCreatedBridge(created) {
+function showCreatedBridge(created, card) {
   const panel = $("bridge-created");
   panel.hidden = false;
   // Ready-to-copy CLI command (Task #0031 spec): use the bridge URL
@@ -933,17 +1109,20 @@ function showCreatedBridge(created) {
     '<div class="row"><input class="mono" readonly id="bridge-command" value="' + esc(command) + '">' +
     '<button class="small" id="copy-bridge-command">Copy</button></div>';
   panel.querySelector("#copy-bridge").addEventListener("click", async () => {
-    try {
-      await navigator.clipboard.writeText(created.bridge_token);
-      setStatus("token copied", "ok");
-    } catch (err) { setStatus("copy failed - select the token manually", "err"); }
+    const copied = await copyText(created.bridge_token);
+    setStatus(
+      copied ? "token copied" : "copy failed - select the token manually",
+      copied ? "ok" : "err"
+    );
   });
   panel.querySelector("#copy-bridge-command").addEventListener("click", async () => {
-    try {
-      await navigator.clipboard.writeText(command);
-      setStatus("command copied", "ok");
-    } catch (err) { setStatus("copy failed - select the command manually", "err"); }
+    const copied = await copyText(command);
+    setStatus(
+      copied ? "command copied" : "copy failed - select the command manually",
+      copied ? "ok" : "err"
+    );
   });
+  showRecreatedSecret(card, "bridge", created.bridge_token);
 }
 
 /* --- Data loading ------------------------------------------------------- */
@@ -999,26 +1178,66 @@ function stopStatusPolling() {
   if (state.statusTimer !== null) { clearInterval(state.statusTimer); state.statusTimer = null; }
 }
 
-async function pollStatus() {
-  let data;
-  try {
-    data = await api("GET", "/api/v1/status");
-  } catch (err) {
-    if (err.message !== "unauthenticated") $("status-meta").textContent = "status failed: " + err.message;
-    return;
-  }
-  state.status = data;
-  const fingerprint = JSON.stringify({ ...data, generated_at: null });
-  const changed = fingerprint !== state.statusPrev;
-  state.statusPrev = fingerprint;
-  renderStatusMeta(data);
+function statusFingerprint(data) {
+  return JSON.stringify({ ...data, generated_at: null });
+}
+
+function setStatusError(message) {
+  const error = $("status-error");
+  error.hidden = !message;
+  error.textContent = message || "";
+}
+
+function renderStatusSummary(data) {
+  $("summary-providers").textContent = data.providers.length;
+  $("summary-models").textContent = data.models.length;
+  $("summary-accounts").textContent = data.accounts.length;
+  $("summary-keys").textContent = data.keys.length;
+  $("summary-clients").textContent = data.clients.active_total;
+}
+
+function renderStatusSnapshot(data) {
+  renderStatusSummary(data);
   renderActiveModels(data);
   renderUsageTable(data);
   renderClientTable(data);
-  // Re-render the diagram when the data changed - but never while the
-  // operator is dragging a node (the drag keeps its own positions; the
-  // next poll re-renders once the drag is over).
-  if (changed && !state.dragging) renderGraph(data);
+  renderGraph(data);
+}
+
+async function pollStatus() {
+  if (state.statusPollActive || !state.token) return;
+  state.statusPollActive = true;
+  const initial = !state.status;
+  if (initial) {
+    $("status-loading").hidden = false;
+    $("status-meta").textContent = "Loading status...";
+    $("status-announcer").textContent = "Loading status.";
+  }
+  try {
+    const data = await api("GET", "/api/v1/status");
+    state.status = data;
+    const fingerprint = statusFingerprint(data);
+    const changed = fingerprint !== state.statusPrev;
+    renderStatusMeta(data);
+    // Keep the previous fingerprint while dragging so the latest snapshot
+    // is rendered once the drag ends instead of being lost.
+    if (changed && !state.dragging) {
+      state.statusPrev = fingerprint;
+      renderStatusSnapshot(data);
+    }
+    $("status-loading").hidden = true;
+    setStatusError("");
+    if (initial) $("status-announcer").textContent = "Status loaded.";
+  } catch (err) {
+    $("status-loading").hidden = true;
+    if (err.message !== "unauthenticated") {
+      const message = "Status update failed: " + err.message;
+      $("status-meta").textContent = message;
+      setStatusError(message);
+    }
+  } finally {
+    state.statusPollActive = false;
+  }
 }
 
 function renderStatusMeta(data) {
@@ -1132,6 +1351,27 @@ function layoutPositions(nodes) {
 
 function truncate(s, n) { return s.length > n ? s.slice(0, n - 1) + "…" : s; }
 
+function renderGraphTextAlternative(nodes, edges) {
+  const root = $("graph-text");
+  if (!nodes.length) {
+    root.innerHTML = '<p class="muted">No configuration yet - register a provider, create an account and a proxy key.</p>';
+    return;
+  }
+  const kindNames = { provider: "Provider", model: "Model", account: "Account", key: "Token endpoint" };
+  let html = "<ul>";
+  for (const n of nodes) {
+    const connections = edges.filter((e) => e.from === n.id || e.to === n.id).map((e) => {
+      const otherId = e.from === n.id ? e.to : e.from;
+      const other = nodes.find((candidate) => candidate.id === otherId);
+      return (other ? other.label : otherId) + " (" + e.kind + ")";
+    });
+    html += "<li><strong>" + esc(kindNames[n.kind] || n.kind) + ": " + esc(n.label) +
+      "</strong> - " + esc(n.sub) +
+      (connections.length ? "<br>Connections: " + esc(connections.join("; ")) : "") + "</li>";
+  }
+  root.innerHTML = html + "</ul>";
+}
+
 function renderGraph(data) {
   const svg = $("graph");
   const { nodes, edges } = graphData(data);
@@ -1141,6 +1381,7 @@ function renderGraph(data) {
     svg.setAttribute("height", 90);
     svg.innerHTML = '<text class="colhead" x="16" y="40">No configuration yet - ' +
       'register a provider, create an account and a proxy key.</text>';
+    renderGraphTextAlternative(nodes, edges);
     $("node-detail").hidden = true;
     return;
   }
@@ -1176,17 +1417,21 @@ function renderGraph(data) {
   }
   for (const n of nodes) {
     const pos = state.graphPos[n.id];
+    const selected = state.selectedNode === n.id;
     const cls = "node " + n.kind +
       (n.active ? " active" : "") +
-      (state.selectedNode === n.id ? " sel" : "") +
+      (selected ? " sel" : "") +
       (highlight && !highlight.has(n.id) ? " dim" : "");
-    out += '<g class="' + cls + '" data-node="' + esc(n.id) + '" transform="translate(' +
-      pos.x + " " + pos.y + ')">' +
+    const accessibleLabel = n.kind + " " + n.label + ": " + n.sub;
+    out += '<g class="' + cls + '" data-node="' + esc(n.id) + '" role="button" tabindex="0"' +
+      ' aria-pressed="' + (selected ? "true" : "false") + '" aria-label="' + esc(accessibleLabel) +
+      '" transform="translate(' + pos.x + " " + pos.y + ')">' +
       '<rect width="' + NODE_W + '" height="' + NODE_H + '" rx="8"/>' +
       '<text x="12" y="20">' + esc(truncate(n.label, 26)) + "</text>" +
       '<text class="sub" x="12" y="37">' + esc(truncate(n.sub, 34)) + "</text></g>";
   }
   svg.innerHTML = out;
+  renderGraphTextAlternative(nodes, edges);
   renderNodeDetail(data, nodes);
 }
 
@@ -1207,8 +1452,8 @@ function renderNodeDetail(data, nodes) {
     const p = data.providers.find((x) => "p:" + x.id === node.id);
     html = "<h4>Provider: " + esc(p.name) + "</h4><div class=\"muted\">type " + esc(p.type) +
       " - " + p.model_count + " model(s) - credential " +
-      (p.credential_set ? "set" : "NOT set") + " - PP: " + esc(p.pp) +
-      " - TG: " + esc(p.tg) + "</div>";
+      (p.credential_set ? "set" : "NOT set") + " - PP: " + tokenCount(p.pp) +
+      " - TG: " + tokenCount(p.tg) + "</div>";
   } else if (node.kind === "model") {
     const m = data.models.find((x) => "m:" + x.ref === node.id);
     const users = data.accounts.filter((a) => accountAllows(a, m)).length;
@@ -1218,7 +1463,7 @@ function renderNodeDetail(data, nodes) {
         (m.last_seen ? esc(new Date(m.last_seen).toLocaleString()) : "unknown")
       : "no client usage within the activity window";
     html = "<h4>Model: " + esc(m.display_name || m.model_id) + "</h4><div class=\"muted mono\">" +
-      esc(m.ref) + " - PP: " + esc(m.pp) + " - TG: " + esc(m.tg) +
+      esc(m.ref) + " - PP: " + tokenCount(m.pp) + " - TG: " + tokenCount(m.tg) +
       "</div><div class=\"muted\">reachable for " + users + " account(s) - " +
       usage + "</div>";
   } else if (node.kind === "account") {
@@ -1239,8 +1484,8 @@ function renderNodeDetail(data, nodes) {
     html = "<h4>Token endpoint: " + esc(k.label || k.key_id) + "</h4><div class=\"muted\">account " +
       esc(acc ? acc.name : k.account_id) + " - <strong>" + k.clients_active +
       " client(s) connected</strong> (activity window " + data.clients.window_seconds +
-      " s) - " + k.requests_total + " request(s) total - PP: " + esc(k.pp) +
-      " - TG: " + esc(k.tg) + " - last seen " +
+      " s) - " + k.requests_total + " request(s) total - PP: " + tokenCount(k.pp) +
+      " - TG: " + tokenCount(k.tg) + " - last seen " +
       (k.last_seen ? esc(new Date(k.last_seen).toLocaleString()) : "never") + "</div>";
     html += "<div class=\"muted\" style=\"margin-top:6px\"><strong>Reachable models</strong> (" +
       reachable.length + "): " +
@@ -1266,12 +1511,14 @@ function renderActiveModels(data) {
     root.innerHTML = '<p class="muted">No model usage within the activity window.</p>';
     return;
   }
-  let html = "<table><tr><th>Model</th><th>Reference</th><th>Active clients</th>" +
-    "<th>Last seen</th></tr>";
+  let html = '<table><tr class="status-table-header"><th scope="col">Model</th>' +
+    '<th scope="col">Reference</th><th scope="col">Active clients</th>' +
+    '<th scope="col">Last seen</th></tr>';
   for (const m of active) {
-    html += "<tr><td>" + esc(m.display_name || m.model_id) + '</td><td class="mono">' +
-      esc(m.ref) + '</td><td><span class="badge ok">' + esc(m.clients_active) +
-      '</span></td><td>' +
+    html += '<tr><td data-label="Model">' + esc(m.display_name || m.model_id) +
+      '</td><td data-label="Reference" class="mono">' + esc(m.ref) +
+      '</td><td data-label="Active clients"><span class="badge ok">' + esc(m.clients_active) +
+      '</span></td><td data-label="Last seen">' +
       (m.last_seen ? esc(new Date(m.last_seen).toLocaleString()) : "unknown") +
       "</td></tr>";
   }
@@ -1280,8 +1527,8 @@ function renderActiveModels(data) {
 
 function usageRow(scope, name, pp, tg, reset) {
   return "<tr><td data-label=\"Scope\">" + scope + "</td><td data-label=\"Name / reference\">" +
-    name + "</td><td data-label=\"PP\">PP: " + esc(pp) +
-    "</td><td data-label=\"TG\">TG: " + esc(tg) +
+    name + "</td><td data-label=\"PP\">PP: " + tokenCount(pp) +
+    "</td><td data-label=\"TG\">TG: " + tokenCount(tg) +
     "</td><td data-label=\"Reset\">" + reset + "</td></tr>";
 }
 
@@ -1351,16 +1598,21 @@ function renderClientTable(data) {
       'with the keys created under "Proxy keys".</p>';
     return;
   }
-  let html = "<table><tr><th>Token</th><th>Account</th><th>Clients connected</th>" +
-    "<th>Requests total</th><th>PP</th><th>TG</th><th>Last seen</th></tr>";
+  let html = '<table><tr class="status-table-header"><th scope="col">Token</th>' +
+    '<th scope="col">Account</th><th scope="col">Clients connected</th>' +
+    '<th scope="col">Requests total</th><th scope="col">PP</th><th scope="col">TG</th>' +
+    '<th scope="col">Last seen</th></tr>';
   for (const k of data.keys) {
     const acc = data.accounts.find((a) => a.id === k.account_id);
-    html += "<tr><td>" + esc(k.label || ("key " + k.key_id.slice(0, 8))) +
-      ' <span class="muted mono">' + esc(k.key_id.slice(0, 8)) + "</span></td><td>" +
-      esc(acc ? acc.name : k.account_id) + '</td><td><span class="badge ' +
-      (k.clients_active > 0 ? "ok" : "") + '">' + k.clients_active + "</span></td><td>" +
-      k.requests_total + "</td><td>PP: " + esc(k.pp) + "</td><td>TG: " + esc(k.tg) +
-      "</td><td>" + (k.last_seen ? esc(new Date(k.last_seen).toLocaleString()) : "never") +
+    html += '<tr><td data-label="Token">' + esc(k.label || ("key " + k.key_id.slice(0, 8))) +
+      ' <span class="muted mono">' + esc(k.key_id.slice(0, 8)) + '</span></td>' +
+      '<td data-label="Account">' + esc(acc ? acc.name : k.account_id) + '</td>' +
+      '<td data-label="Clients connected"><span class="badge ' +
+      (k.clients_active > 0 ? "ok" : "") + '">' + k.clients_active + '</span></td>' +
+      '<td data-label="Requests total">' + k.requests_total + '</td>' +
+      '<td data-label="PP">PP: ' + tokenCount(k.pp) + '</td><td data-label="TG">TG: ' + tokenCount(k.tg) +
+      '</td><td data-label="Last seen">' +
+      (k.last_seen ? esc(new Date(k.last_seen).toLocaleString()) : "never") +
       "</td></tr>";
   }
   html += "</table>" + '<p class="muted">Total: ' + data.clients.active_total +
@@ -1368,7 +1620,7 @@ function renderClientTable(data) {
   root.innerHTML = html;
 }
 
-/* Node interaction: click = highlight connections, drag = rearrange. */
+/* Node interaction: click or Enter/Space = highlight, drag = rearrange. */
 (function wireGraph() {
   const svg = $("graph");
   let drag = null; // { id, offsetX, offsetY, moved }
@@ -1381,6 +1633,36 @@ function renderClientTable(data) {
       y: vb.y + (evt.clientY - rect.top) * (vb.height || 1) / (rect.height || 1),
     };
   }
+
+  function focusNode(id) {
+    const node = Array.from(svg.querySelectorAll("[data-node]")).find((item) => item.dataset.node === id);
+    if (node) node.focus();
+  }
+
+  function toggleSelection(id, restoreFocus) {
+    if (!state.status) return;
+    const node = graphData(state.status).nodes.find((item) => item.id === id);
+    if (!node) return;
+    state.selectedNode = state.selectedNode === id ? null : id;
+    renderGraph(state.status);
+    $("status-announcer").textContent = (state.selectedNode ? "Selected " : "Cleared selection of ") +
+      node.kind + " " + node.label;
+    if (restoreFocus) focusNode(id);
+  }
+
+  function renderLatestSnapshot() {
+    if (!state.status) return;
+    state.statusPrev = statusFingerprint(state.status);
+    renderStatusSnapshot(state.status);
+  }
+
+  svg.addEventListener("keydown", (evt) => {
+    if (evt.key !== "Enter" && evt.key !== " " && evt.key !== "Spacebar") return;
+    const g = evt.target.closest("[data-node]");
+    if (!g || !state.status) return;
+    evt.preventDefault();
+    toggleSelection(g.dataset.node, true);
+  });
 
   svg.addEventListener("pointerdown", (evt) => {
     const g = evt.target.closest("[data-node]");
@@ -1413,14 +1695,15 @@ function renderClientTable(data) {
     drag = null;
     state.dragging = false;
     try { svg.releasePointerCapture(evt.pointerId); } catch (err) { /* pointer gone */ }
-    if (!wasDrag) {
-      // Click: toggle the highlight of this node's connections.
-      state.selectedNode = state.selectedNode === id ? null : id;
-      if (state.status) renderGraph(state.status);
-    }
+    if (wasDrag) renderLatestSnapshot();
+    else toggleSelection(id, false);
   });
 
-  svg.addEventListener("pointercancel", () => { drag = null; state.dragging = false; });
+  svg.addEventListener("pointercancel", () => {
+    drag = null;
+    state.dragging = false;
+    renderLatestSnapshot();
+  });
 })();
 
 /* --- Event wiring -------------------------------------------------------- */

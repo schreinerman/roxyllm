@@ -48,6 +48,7 @@ Stability with multiple clients (Task #0048):
 
 from __future__ import annotations
 
+import json
 import threading
 from dataclasses import dataclass
 from typing import Callable
@@ -103,21 +104,8 @@ class BridgeOffline(ForwardingError):
     status_code = 503
 
 
-def extract_token_usage(response: httpx.Response) -> tuple[int, int] | None:
-    """Extract strict PP/TG counts from a successful provider response.
-
-    Only standard OpenAI-compatible ``usage.prompt_tokens`` and
-    ``usage.completion_tokens`` fields are accepted. Both values must be
-    strict non-negative integers (booleans and numeric strings do not count).
-    Error responses and missing or malformed usage return ``None`` so the
-    caller never invents a counter value.
-    """
-    if not 200 <= response.status_code < 300:
-        return None
-    try:
-        payload = response.json()
-    except (TypeError, ValueError):
-        return None
+def _usage_counts(payload: object) -> tuple[int, int] | None:
+    """Validate standard OpenAI-compatible usage fields in one payload."""
     if not isinstance(payload, dict):
         return None
     usage = payload.get("usage")
@@ -128,6 +116,51 @@ def extract_token_usage(response: httpx.Response) -> tuple[int, int] | None:
     if type(pp) is not int or type(tg) is not int or pp < 0 or tg < 0:
         return None
     return pp, tg
+
+
+def _extract_sse_token_usage(response: httpx.Response) -> tuple[int, int] | None:
+    """Read usage from the data chunks of a buffered SSE response."""
+    try:
+        text = response.content.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    result: tuple[int, int] | None = None
+    for line in text.splitlines():
+        if not line.startswith("data:"):
+            continue
+        data = line[5:].strip()
+        if not data or data == "[DONE]":
+            continue
+        try:
+            payload = json.loads(data)
+        except ValueError:
+            continue
+        if not isinstance(payload, dict) or "usage" not in payload:
+            continue
+        result = _usage_counts(payload)
+        if result is None:
+            return None
+    return result
+
+
+def extract_token_usage(response: httpx.Response) -> tuple[int, int] | None:
+    """Extract strict PP/TG counts from a successful provider response.
+
+    Standard JSON responses and buffered OpenAI-compatible SSE responses are
+    supported. OpenCode streaming requests carry usage in the final SSE data
+    chunk when ``stream_options.include_usage`` is enabled. Only
+    ``usage.prompt_tokens`` and ``usage.completion_tokens`` are accepted.
+    Both values must be strict non-negative integers (booleans and numeric
+    strings do not count). Error responses and missing or malformed usage
+    return ``None`` so the caller never invents a counter value.
+    """
+    if not 200 <= response.status_code < 300:
+        return None
+    try:
+        payload = response.json()
+    except (TypeError, ValueError):
+        return _extract_sse_token_usage(response)
+    return _usage_counts(payload)
 
 
 @dataclass(frozen=True)

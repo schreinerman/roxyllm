@@ -7,6 +7,7 @@
 | 0.3 (RoxyLLM 0.3.1) | 2026-12-26 | RoxyLLM project (MAInu agent, Task #0078) |
 | 0.4 (RoxyLLM 0.3.2) | 2026-12-26 | RoxyLLM project (MAInu agent, Task #0086) |
 | 0.5 (RoxyLLM 0.3.3) | 2026-12-26 | RoxyLLM project (MAInu agent, Task #0091) |
+| 0.6 (RoxyLLM 0.3.4) | 2026-12-30 | RoxyLLM project (MAInu agent, Task #0101: publish RoxyLLM 0.3.4) |
 
 ## 1 Einleitung und Zweck
 

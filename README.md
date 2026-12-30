@@ -21,11 +21,15 @@ secure, governed door.
   LM Studio, vLLM and more register as first-class providers, with automatic
   model discovery and operator-defined model aliases.
 - **Credential isolation by design** - provider credentials stay on the
-  server; clients only ever see their own proxy key. Keys are stored as
-  SHA-256 hashes and delivered exactly once - never again, never in a list.
+  server. Proxy key plaintext is delivered exactly once at creation,
+  delegated registration, or rotation; only SHA-256 hashes are stored and
+  key listings never contain key material.
 - **Accounts with curated access** - every key maps to an account with an
   explicit provider/model selection. Secure by default: an empty selection
   reaches nothing, unknown models answer 403 without an existence oracle.
+- **Account master keys** - an operator-provisioned master can register
+  ordinary keys for its own account through `POST /v1/keys` without receiving
+  the global operator management token.
 - **Ready-to-use client configs** - one authenticated download gives
   opencode (and friends) a complete `openconfig.json`: the proxy URL, the
   client's own key, all reachable models with their parameters, bare model
@@ -80,8 +84,8 @@ roxyllm proxy serve --port 8000 --web-port 8080
 ```
 
 Prefer a file over git? Every pipeline build publishes the wheel
-`dist/roxyllm-0.3.3-py3-none-any.whl` (pure Python, one file for every
-architecture/OS) - `pip install roxyllm-0.3.3-py3-none-any.whl` and you are
+`dist/roxyllm-0.3.4-py3-none-any.whl` (pure Python, one file for every
+architecture/OS) - `pip install roxyllm-0.3.4-py3-none-any.whl` and you are
 done. Running a server? See [Docker Compose](#deployment-docker-compose).
 
 ## Quickstart: bridge a local provider
@@ -112,7 +116,7 @@ background daemon (`-d`) - see the
 |---|---|---|
 | pip in a virtual environment | CLI and library in the active environment | `python -m pip install "git+https://github.com/schreinerman/roxyllm.git"` |
 | pipx | isolated CLI installation on your PATH | `pipx install "git+https://github.com/schreinerman/roxyllm.git"` |
-| Prebuilt wheel | offline / one-file installs, every OS+arch | `pip install roxyllm-0.3.3-py3-none-any.whl` |
+| Prebuilt wheel | offline / one-file installs, every OS+arch | `pip install roxyllm-0.3.4-py3-none-any.whl` |
 | Docker Compose | test/production servers | `cp .env.example .env` then `docker compose up -d --build` |
 | Source | development | `git clone ...` then `bash install.sh` |
 
@@ -269,7 +273,22 @@ roxyllm proxy provider add --type vllm --name Local --base-url http://127.0.0.1:
 roxyllm proxy model scan <provider_id>    # discover + store the provider's models
 roxyllm proxy account add --name team-a --provider-id <provider_id> [--model-ref <pid>/<mid> ...]
 roxyllm proxy key add <account_id> --label client-a   # prints the generated key ONCE (hash-only storage)
+roxyllm proxy key add <account_id> --master           # optional operator-provisioned account master
 ```
+
+A master registers an ordinary key for its own account without operator access:
+
+```bash
+curl --fail -X POST -H "Authorization: Bearer <account-master-key>" \
+  -H "Content-Type: application/json" -d '{"label": "client-b"}' \
+  http://127.0.0.1:8000/v1/keys
+```
+
+The response delivers the plaintext once with `Cache-Control: no-store`. The
+account is derived server-side; only an optional label is accepted. Ordinary
+keys receive 403, and masters cannot mint masters, list/revoke keys, or use the
+management API. See [the user guide](doc/user/UserGuide.md#64-register-an-ordinary-key-with-an-account-master)
+for the complete boundary.
 
 ### Bridging a local LLM provider
 
@@ -313,6 +332,13 @@ OpenAPI contract).
   selection, or an operator-defined alias; forwarded to the provider with the
   registered provider credential. The client key is never forwarded; models
   outside the account's selection are rejected.
+- `POST /v1/keys` - `Authorization: Bearer <account master key>`; registers an
+  ordinary key for the master's own account with an optional label and one-time
+  plaintext delivery.
+- `POST /v1/apikey/rotate` - `Authorization: Bearer <current proxy key>`;
+  rotates only the current key and returns the new key once.
+- `DELETE /v1/apikey` - `Authorization: Bearer <current proxy key>`; invalidates
+  only the current key.
 - `GET /openconfig.json` - `Authorization: Bearer <proxy key>`; downloads a
   ready-to-use opencode config (opencode config format, `$schema:
   https://opencode.ai/config.json`): the proxy baseURL, the client's own proxy
@@ -339,7 +365,9 @@ shared-port mode `GET /webui` serves it and `/` + `/ui` forward there -
 no credentials needed) and the management API `/api/v1/*`
 (`Authorization: Bearer <management token>`; without a configured token every
 management request answers 401) for providers, models, accounts, proxy keys
-and bridge tokens. The contract describes the union of both surfaces.
+and bridge tokens. The operator can provision an account master with the API's
+`is_master` field; the Web UI remains unchanged. The contract describes the
+union of both surfaces.
 
 ### Deployment (Docker Compose)
 

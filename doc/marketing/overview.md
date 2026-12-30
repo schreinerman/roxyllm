@@ -6,7 +6,7 @@
 
 RoxyLLM is the control plane in front of your LLM landscape. This overview
 shows how the pieces connect - and why your provider credentials never leave
-the server while your clients only ever see their own key.
+the server while clients see only the proxy keys explicitly issued to them.
 
 Graphic source: [roxyllm-marketing-overview.svg](roxyllm-marketing-overview.svg)
 (scalable vector; the PNG above is rendered from it).

@@ -50,9 +50,11 @@ MANAGEMENT_OPERATION_IDS = frozenset(
         "listProxyKeys",
         "createProxyKey",
         "revokeProxyKey",
+        "rotateProxyKey",
         "listBridges",
         "createBridge",
         "revokeBridge",
+        "rotateBridge",
         "getStatus",
         "resetProviderUsage",
         "resetModelUsage",
@@ -178,6 +180,7 @@ def test_web_app_operation_ids_match_contract(contract: dict, generated_web: dic
     proxy_only_paths = {
         "/v1/models",
         "/v1/chat/completions",
+        "/v1/keys",
         "/v1/apikey/rotate",
         "/v1/apikey",
     }
@@ -187,6 +190,15 @@ def test_web_app_operation_ids_match_contract(contract: dict, generated_web: dic
         if operation[0] not in proxy_only_paths
     }
     assert _operation_id_map(generated_web) == expected
+
+
+def test_master_registration_operation_exists_only_on_proxy(
+    contract: dict, generated: dict, generated_web: dict
+) -> None:
+    """Task #0099: delegated registration is a proxy-only operation."""
+    assert "registerProxyKey" in _operation_ids(contract)
+    assert "registerProxyKey" in _operation_ids(generated)
+    assert "registerProxyKey" not in _operation_ids(generated_web)
 
 
 def test_management_operations_exist_in_contract_and_app(contract: dict, generated: dict) -> None:

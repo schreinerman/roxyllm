@@ -41,6 +41,20 @@ def _usage_handler(request: httpx.Request) -> httpx.Response:
     )
 
 
+def _streaming_usage_response() -> httpx.Response:
+    """Return a buffered SSE response whose final data chunk has usage."""
+    return httpx.Response(
+        200,
+        headers={"content-type": "text/event-stream"},
+        content=(
+            b'data: {"choices": [{"delta": {"content": "hello"}}]}\n\n'
+            b'data: {"choices": [], "usage": {"prompt_tokens": 12, '
+            b'"completion_tokens": 4}}\n\n'
+            b"data: [DONE]\n\n"
+        ),
+    )
+
+
 def _app(config: ConfigStore, secrets: SecretsStore) -> TestClient:
     return TestClient(
         create_app(
@@ -269,6 +283,46 @@ def test_extract_token_usage_accepts_standard_success_response() -> None:
     assert extract_token_usage(response) == (12, 4)
 
 
+def test_extract_token_usage_accepts_buffered_sse_final_usage_chunk() -> None:
+    from roxyllm.proxy.forwarding import extract_token_usage
+
+    assert extract_token_usage(_streaming_usage_response()) == (12, 4)
+
+
+def test_streaming_usage_is_persisted_and_aggregated(tmp_path: Path) -> None:
+    environment = _environment(tmp_path)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return _streaming_usage_response()
+
+    client = TestClient(
+        create_app(
+            config=environment.config,
+            secrets=environment.secrets,
+            client_factory=lambda: httpx.Client(
+                transport=httpx.MockTransport(handler)
+            ),
+            management_token=MANAGEMENT_TOKEN,
+        )
+    )
+    response = client.post(
+        "/v1/chat/completions",
+        headers={"Authorization": f"Bearer {environment.key_a}"},
+        json={
+            "model": environment.ref_a,
+            "messages": [],
+            "stream": True,
+            "stream_options": {"include_usage": True},
+        },
+    )
+    assert response.status_code == 200, response.text
+
+    snapshot = _status(SimpleNamespace(client=client))
+    assert _counts(_model(snapshot, environment.ref_a)) == (12, 4)
+    assert _counts(_provider(snapshot, environment.provider_a.id)) == (12, 4)
+    assert _counts(_key(snapshot, environment.key_a_record.key_id)) == (12, 4)
+
+
 @pytest.mark.parametrize(
     "response",
     [
@@ -284,6 +338,26 @@ def test_extract_token_usage_accepts_standard_success_response() -> None:
 def test_extract_token_usage_rejects_missing_or_malformed_data(response: httpx.Response) -> None:
     from roxyllm.proxy.forwarding import extract_token_usage
 
+    assert extract_token_usage(response) is None
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        b'data: {"usage": {"prompt_tokens": true, "completion_tokens": 4}}\n\n',
+        b'data: {"usage": {"prompt_tokens": "12", "completion_tokens": 4}}\n\n',
+        b'data: {"usage": {"prompt_tokens": -1, "completion_tokens": 4}}\n\n',
+        b"data: not-json\n\n",
+    ],
+)
+def test_extract_token_usage_rejects_malformed_sse_usage(content: bytes) -> None:
+    from roxyllm.proxy.forwarding import extract_token_usage
+
+    response = httpx.Response(
+        200,
+        headers={"content-type": "text/event-stream"},
+        content=content,
+    )
     assert extract_token_usage(response) is None
 
 
@@ -378,3 +452,17 @@ def test_webui_contains_persistent_usage_labels_and_reset_controls(tmp_path: Pat
     assert "resetProviderUsage" not in body  # operation ids stay in the API contract
     assert "/usage/reset" in body
     assert "renderUsageTable" in body
+
+
+def test_webui_compact_token_counts_cover_all_status_views(tmp_path: Path) -> None:
+    environment = _environment(tmp_path)
+    body = environment.client.get("/webui").text
+
+    assert "function formatTokenCount(value)" in body
+    assert "function tokenCount(value)" in body
+    assert "number < 1000" in body
+    assert '{ threshold: 1000, suffix: "K" }' in body
+    for expression in ("p.pp", "p.tg", "m.pp", "m.tg", "k.pp", "k.tg", "pp", "tg"):
+        assert f"tokenCount({expression})" in body
+    # The compact label keeps the exact API value available as a tooltip.
+    assert 'class="token-count" title="' in body

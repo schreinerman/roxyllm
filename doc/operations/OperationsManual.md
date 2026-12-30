@@ -7,6 +7,7 @@
 | 0.4-en (RoxyLLM 0.3.1) | 2026-12-26 | RoxyLLM project (MAInu agent, Task #0078) |
 | 0.5-en (RoxyLLM 0.3.2) | 2026-12-26 | RoxyLLM project (MAInu agent, Task #0086) |
 | 0.6-en (RoxyLLM 0.3.3) | 2026-12-26 | RoxyLLM project (MAInu agent, Task #0091) |
+| 0.7-en (RoxyLLM 0.3.4) | 2026-12-30 | RoxyLLM project (MAInu agent, Task #0101: publish RoxyLLM 0.3.4) |
 
 ## 1 Introduction and Purpose
 
@@ -80,6 +81,7 @@ bridge-only listener provides `GET /health` and `WS /bridge` only:
 | `GET /v1/models` | proxy | proxy key | Account-scoped model list |
 | `POST /v1/chat/completions` | proxy | proxy key | Forward a chat completion to the provider |
 | `GET /openconfig.json` | proxy and web | proxy key | Client export in opencode format (web copy: baseURL = proxy port) |
+| `POST /v1/keys` | proxy | account master key | Register an ordinary key for the master's own account; one-time new-key response |
 | `POST /v1/apikey/rotate` | proxy | current proxy key | Rotate only the current key; one-time new-key response |
 | `DELETE /v1/apikey` | proxy | current proxy key | Invalidate only the current key |
 | `GET /`, `GET /ui` | web | none | Web UI shell (static page, no data); shared proxy/WebUI listener: forward to `/webui` |
@@ -396,9 +398,10 @@ create a new one (chapter 12).
   in constant time (`hmac.compare_digest`). Generated keys are printed
   **exactly once** in the terminal at creation (key delivery) and are never
   logged, listed or shown again. Operator-supplied keys only via
-  `--key-stdin`/`--key-env`, never via argv. The explicit rotation response is
-  the one additional one-time plaintext delivery; the new key is never logged,
-  listed, or persisted in plaintext.
+  `--key-stdin`/`--key-env`, never via argv. Explicit registration and rotation
+  responses are the additional one-time plaintext deliveries; both send
+  `Cache-Control: no-store`, and new keys are never logged, listed, or persisted
+  in plaintext.
 - **Self-service key lifecycle (Task #0071):** A valid current proxy key can
   rotate itself with `POST /v1/apikey/rotate` or invalidate itself with
   `DELETE /v1/apikey`. Rotation replaces only that record's hash and returns
@@ -419,6 +422,27 @@ create a new one (chapter 12).
   The CLI equivalents are `roxyllm apikey rotate` and
   `roxyllm apikey invalidate`. Rotation with `--update-opencode` updates only
   matching `apiKey` values in the selected opencode.json and keeps a backup.
+  Rotation preserves `is_master`, so a master remains a master.
+- **Delegated ordinary-key registration (Task #0099):** An operator provisions
+  one account master through `roxyllm proxy key add <account_id> --master` or
+  the management API's `is_master: true` field; the Web UI remains unchanged.
+  The master registers an ordinary key for its own account with
+  `POST /v1/keys` and an optional label:
+
+  ```bash
+  curl --fail --show-error -X POST \
+    -H "Authorization: Bearer <account-master-key>" \
+    -H "Content-Type: application/json" \
+    -d '{"label": "client-b"}' \
+    http://127.0.0.1:8000/v1/keys
+  ```
+
+  The `201` response delivers the plaintext once and sends
+  `Cache-Control: no-store`. The account comes from the authenticated master;
+  extra fields are rejected. Missing/invalid credentials return 401 and an
+  ordinary key returns 403. Masters cannot mint masters, list/revoke keys, or
+  use `/api/v1/*`. The one-master check retains the single-writer assumption
+  and is not multi-process atomic.
 - **Credential isolation (HARD-001):** Provider credentials are resolved only
   server-side from the SecretsStore (registration or credential update); the
   client key is never forwarded. Provider response bodies are redacted before
@@ -462,7 +486,8 @@ create a new one (chapter 12).
 - **Confidentiality:** Never write provider credentials or proxy key material
   into logs, error messages or exports - exceptions: the client's own proxy
   key in the `openconfig.json` export (REQ-100) and the one-time new key in the
-  explicit rotation response (Task #0071). Bridge frames (including the
+  explicit registration or rotation responses (Tasks #0071/#0099). Bridge frames
+  (including the
   hello with the token) are never logged.
 - **Vulnerability disclosure (EU CRA, Task #0040):** The manufacturer's CVD
   policy for the RoxyLLM product is `doc/security/cvd-policy.md`
@@ -482,6 +507,7 @@ create a new one (chapter 12).
 | `ERROR: virtual environment missing. Run: bash install.sh` | `.venv` missing | Run `bash install.sh` in the `project/` folder |
 | `ERROR: python3 not found` | Python < 3.11 missing | Install Python 3.11+, then `install.sh` |
 | HTTP 401 on an API call | Proxy key missing, wrong or revoked | Rotate a still-valid current key with `roxyllm apikey rotate`; if lost or revoked, create a new key (`roxyllm proxy key add <account_id>` - the plaintext is not stored, printed once) |
+| HTTP 403 on `POST /v1/keys` | The presented key is an ordinary key, not an account master | Use the account master or ask the operator to provision/register a key; ordinary keys cannot delegate registration |
 | A model is not reachable with a key (404/error) | The model lies outside the account selection (HARD-004) | Fix the selection with `roxyllm proxy account select <account_id> ...` |
 | Provider not found: `provider '<id>' is not registered` | Provider not registered | `roxyllm proxy provider add --type ... --name ... --base-url ... --credential-stdin` |
 | Port already in use | `serve --port`, `--web-port` or `--bridge-port` address is taken | Choose a different port for the affected surface (every unique host/port listener is bound before start - a busy address aborts startup cleanly) |

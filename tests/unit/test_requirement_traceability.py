@@ -20,8 +20,16 @@ EXPECTED_REQUIREMENTS = {
     "REQ-005",
     "REQ-006",
     "REQ-007",
+    "REQ-008",
+    "REQ-009",
+    "REQ-010",
+    "REQ-011",
+    "REQ-012",
+    "REQ-013",
+    "REQ-014",
     "REQ-100",
     "REQ-101",
+    "REQ-102",
     "REQ-200",
 }
 

@@ -9,9 +9,11 @@
 > topology and optional network allowlists (ADR-0008).
 > Task #0087 refresh (2026-12-26) records the persistent PP/TG usage store,
 > its aggregate-only data, and the authenticated provider/model reset routes.
+> Task #0099 refresh (2026-12-30) records the account master-token registration
+> boundary and its least-privilege mitigations (ADR-0011).
 >
 > Architecture sources: `project/agent-memory/ARCHITECTURE.md`,
-> `project/openapi/roxyllm.yaml`, ADR-0001..0008
+> `project/openapi/roxyllm.yaml`, ADR-0001..0011
 > (`project/governance/adr/`).
 >
 > The seven S-001..S-007 observations are unscored static-review
@@ -38,7 +40,10 @@ provider credential.
 
 - **Proxy surface** (clients): `GET /health`, `GET /v1/models`,
   `POST /v1/chat/completions`, `GET /openconfig.json`,
-  `POST /v1/apikey/rotate`, `DELETE /v1/apikey` (Task #0071).
+  `POST /v1/apikey/rotate`, `DELETE /v1/apikey` (Task #0071), and
+  `POST /v1/keys` for account master-token registration. The registration
+  operation requires a master proxy key; missing or invalid credentials return
+  401 and an ordinary account key returns 403 (Task #0099/ADR-0011).
 - **Web interface** (operator): the self-contained Web UI (`/webui` or
   `/`), the management API `/api/v1/*` (22 operations), a second
   `GET /openconfig.json` copy pointing at the proxy port.
@@ -65,7 +70,7 @@ the file was accessed.
 
 | Class | Storage | Wire |
 |---|---|---|
-| Client proxy keys | SHA-256 hash only (ConfigStore, 0600) | `Authorization: Bearer`; one-time new-key response on explicit rotation (Task #0071) |
+| Client proxy keys | SHA-256 hash only (ConfigStore, 0600) | `Authorization: Bearer`; one-time new-key response on explicit registration or rotation (Tasks #0071/#0099) |
 | Provider credentials | SecretsStore, plaintext at rest, file mode 0600, write-only at registration and credential update (S-004; Task #0068) | only to the registered provider |
 | Management token | env `LLMPROXY_MANAGEMENT_TOKEN` | `Authorization: Bearer` on `/api/v1/*` |
 | Bridge tokens | SHA-256 hash only | WS hello, one-time plaintext delivery |
@@ -84,6 +89,7 @@ the file was accessed.
 | TB6 | operator/OpenCode plugin → proxy | native OpenCode credential + proxy key | Task #0073/ADR-0007: RPC and plugin settings carry no key; rotation reads the active credential server-side and never prints old or new key material. |
 | TB7 | network → any listener | optional exact normalized hostname and client-IP allowlist | Empty lists allow all; both lists are ANDed when present. HTTP 403 and WebSocket close 4403; authentication remains required (ADR-0008). |
 | TB8 | proxy → persistent usage store | local data-dir permissions; resets require the management token (TB2) | `usage.json` contains identifiers and aggregate counts only, with validated records and atomic writes; no key material or provider credentials (Task #0087). |
+| TB9 | account master → `POST /v1/keys` | master proxy key (bearer) | The account is derived server-side from the authenticated master; no caller-supplied account ID is trusted. Ordinary keys return 403, missing/invalid credentials return 401, and the operation creates only an ordinary key (Task #0099/ADR-0011). |
 
 Hostname matching is exact and case-insensitive after removing a port or
 trailing dot. Client IPs are normalized and matched against the ASGI client
@@ -98,6 +104,7 @@ the allowlist middleware, so HTTP 403 responses retain security headers.
 |--------|------------|--------|
 | Client guesses/brute-forces a proxy key | Generated 256-bit keys (`secrets`), SHA-256 hash-only storage, constant-time comparison; no existence oracle (unknown key and unreachable model both 403/401 without distinguishing detail) | Mitigated for generated keys; no rate limit/lockout — accepted risk R-001. Operator-supplied credential entropy is S-007. |
 | Attacker calls the management API | Dedicated operator token, separate credential class; client proxy keys never authenticate on `/api/v1/*` and the token never on `/v1/*` (ADR-0002) | Mitigated; unconfigured access returned 401 in Task #0064. |
+| Ordinary key attempts delegated registration | `POST /v1/keys` requires `is_master`; missing/invalid credentials return 401 and an ordinary key returns 403 | Mitigated; Task #0099 regression tests verify this boundary. Evidence: `agent-memory/tasks/logs/0099/`. |
 | Rogue bridge connects | 256-bit bridge token, hash-only storage, hello timeout, token re-checked per relayed request | Mitigated for generated tokens; operator-supplied token entropy is S-007. |
 | Request uses a disallowed hostname or client IP | Exact normalized Host-header hostname and ASGI client-IP allowlists on every listener; empty lists allow all; HTTP 403 and WebSocket close 4403; security headers wrap allowlist rejections | Mitigated when configured; empty defaults preserve allow-all behavior and require deployment review |
 
@@ -123,7 +130,7 @@ the allowlist middleware, so HTTP 403 responses retain security headers.
 | Threat | Mitigation | Status |
 |--------|------------|--------|
 | Provider credential leak to clients | Credential resolved server-side only; response bodies credential-redacted before delivery (test proves a provider echoing its credential cannot leak it); adapter errors never contain bodies | Mitigated (HARD-001/HARD-003) |
-| Key material in logs/responses | Generated keys are stored as hashes; plaintext delivered exactly once at creation and in the explicit rotation response; rotation sends `Cache-Control: no-store`; logs carry no key material | Mitigated for the intended one-time delivery (HARD-003, tested); operator-supplied credential entropy remains S-007. |
+| Key material in logs/responses | Generated keys are stored as hashes; plaintext is delivered exactly once at creation, explicit registration, or rotation; registration and rotation send `Cache-Control: no-store`; logs carry no key material | Mitigated for the intended one-time delivery (HARD-003, tested); operator-supplied credential entropy remains S-007. |
 | OpenCode plugin key disclosure | Native `/connect` credential storage; no RPC key field; non-secret settings only; sentinel-key tests cover RPC, status, logs, errors, and model data (ADR-0007) | Mitigated by design; Task #0073 smoke must prove it before review. |
 | Cross-account model access | Account scoping (`Account.allows`) on every model endpoint and export; empty selection reaches nothing (secure by default, HARD-004) | Mitigated |
 | Usage metadata disclosure | Status and reset routes require the management token; `usage.json` stores identifiers and aggregate counts only, never plaintext keys, key hashes, or provider credentials | Mitigated by Task #0087 response models and regression tests |
@@ -144,6 +151,7 @@ the allowlist middleware, so HTTP 403 responses retain security headers.
 | Threat | Mitigation | Status |
 |--------|------------|--------|
 | Client key gains management access | Credential classes are strictly separated (TB1 vs TB2) | Mitigated (tested 401 matrix) |
+| Ordinary key mints another master or crosses accounts | The registration route always creates an ordinary key and derives the account from the authenticated master; one-master enforcement is operator-provisioned only (TB9) | Mitigated; Task #0099 regression tests verify this boundary. Evidence: `agent-memory/tasks/logs/0099/`. |
 | Account reaches unselected providers/models | Selection enforced server-side per request; no cached decisions | Mitigated (HARD-004) |
 | Container escape / host access | Non-root Docker user and named-volume configuration are present | Configuration only in Task #0064; no compose build/runtime test. Base-image digest pinning is S-006. |
 
@@ -176,7 +184,7 @@ outbound URL handling.
 | Web UI shell (`/webui`, `/`) | yes | static HTML, no data, no secrets; CSP + nosniff + DENY framing (Task #0039) |
 | `security.txt` / `/.well-known/security.txt` | yes when valid operator configuration exists | operator-supplied disclosure data only; 404 when unconfigured/invalid |
 | `/openapi.json`, `/docs`, `/docs/oauth2-redirect`, `/redoc` | n/a (not registered) | disabled in all app factories by Task #0066; regression tests require HTTP 404. The earlier Task #0064 HTTP 200 probe is historical |
-| `/v1/*`, `/openconfig.json` | no (proxy key) | account-scoped, redacted; openconfig cache/Host observations S-001/S-002 |
+| `/v1/*`, `/openconfig.json` | no (proxy key; master key only for `POST /v1/keys`) | account-scoped, redacted; openconfig cache/Host observations S-001/S-002 |
 | `/api/v1/*` | no (management token) | operator-only, write-only credentials; unconfigured probe returned 401 |
 | `WS /bridge` | no (bridge token; optional network allowlist) | present only on the listener whose exact host+port group includes the bridge surface; outbound client dial, allowlisted relay; dedicated listener must be reachable/published unless shared; optional insecure local-provider transport S-005 |
 | CLI / config files | local | 0600/0700 modes, non-root container configuration; plaintext at-rest provider credentials S-004 |
@@ -203,6 +211,10 @@ return HTTP 404 in all app factories.
 
 Task #0079 listener and allowlist behavior is covered by the unit and
 real-process integration tests referenced in ADR-0008. Its verification
-evidence is in `agent-memory/tasks/logs/0079/`; final verification will be
-repeated after the documentation update. This documentation refresh uses
-static checks only.
+evidence is in `agent-memory/tasks/logs/0079/`.
+
+Task #0099 adds master-only ordinary-key registration. Its focused and
+full-suite results, Ruff, OpenAPI/YAML checks, and requirement traceability
+are recorded in `agent-memory/tasks/logs/0099/`. These are local non-container
+results; hosted pipelines, DAST/pentest, and container/compose verification
+remain separate release gates.

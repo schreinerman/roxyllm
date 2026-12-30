@@ -132,6 +132,7 @@ def create_web_app(
     accounts = services.accounts
     activity = services.activity
     usage = services.usage
+    management_auth = ManagementAuth(management_token, config=config)
 
     # Task #0066: disable FastAPI's automatic documentation surface.
     app = FastAPI(
@@ -192,8 +193,11 @@ def create_web_app(
         points at the PROXY port so clients are configured against the
         proxy surface, never against this web interface.
         """
-        session = accounts.authenticate(
-            credentials.credentials if credentials else None
+        presented = credentials.credentials if credentials else None
+        session = (
+            None
+            if management_auth.is_management_token(presented)
+            else accounts.authenticate(presented)
         )
         if session is None:
             raise HTTPException(
@@ -230,7 +234,7 @@ def create_web_app(
             accounts=accounts,
             discovery=services.discovery,
             secrets=secrets,
-            auth=ManagementAuth(management_token),
+            auth=management_auth,
             bridge_service=services.bridge_service,
             bridge_registry=services.bridge_registry,
             client_factory=client_factory,

@@ -1,6 +1,6 @@
 # ADR-0002: Operator authentication for the management API
 
-- Status: accepted
+- Status: superseded by ADR-0011 (narrow account master-token exception)
 - Date: 2026-12-14
 - Task: #0011 (Management API for Web UI)
 - Governance: P-003 (secure by design), STD-001 (secure by default), STD-004 (NIS2/CRA), REQ-006

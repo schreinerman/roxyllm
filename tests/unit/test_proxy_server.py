@@ -292,9 +292,15 @@ def test_model_listing_exposes_aliases_and_default_and_routes_handles(tmp_path: 
     assert by_id["coder"]["name"] == "llama3 (alias: coder)"
     assert by_id["coder"]["default"] is False
     assert by_id["qwen3"]["default"] is True
+    assert {entry["owned_by"] for entry in view["data"]} == {"roxyllm"}
     assert provider.id not in json.dumps(view)
+    assert "Backend A" not in json.dumps(view)
 
-    for name, upstream_model in (("coder", "llama3"), ("Backend A/qwen3", "qwen3")):
+    for name, upstream_model in (
+        ("coder", "llama3"),
+        ("roxyllm/qwen3", "qwen3"),
+        ("Backend A/qwen3", "qwen3"),
+    ):
         response = client.post(
             "/v1/chat/completions",
             headers=headers,
@@ -304,9 +310,10 @@ def test_model_listing_exposes_aliases_and_default_and_routes_handles(tmp_path: 
         assert captured[-1]["model"] == upstream_model
 
     export = client.get("/openconfig.json", headers=headers).json()
-    assert export["model"] == "Backend A/qwen3"
-    assert set(export["providers"]) == {"Backend A"}
-    assert set(export["providers"]["Backend A"]["models"]) == {"coder", "qwen3"}
-    assert export["providers"]["Backend A"]["models"]["coder"]["modelID"] == (
-        f"{provider.id}/llama3"
-    )
+    assert export["model"] == "roxyllm/default"
+    assert set(export["providers"]) == {"roxyllm"}
+    exported_models = export["providers"]["roxyllm"]["models"]
+    assert set(exported_models) == {"coder", "qwen3", "default"}
+    assert exported_models["coder"]["modelID"] == "coder"
+    assert exported_models["qwen3"]["modelID"] == "qwen3"
+    assert exported_models["default"]["modelID"] == "qwen3"

@@ -278,6 +278,7 @@ class ProxyKeyRecord(BaseModel):
     account_id: str
     label: str = ""
     created_at: datetime = Field(default_factory=_utc_now)
+    is_master: bool = False
 
     @field_validator("key_hash")
     @classmethod

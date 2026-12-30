@@ -29,7 +29,10 @@
         "tests.integration.test_proxy_stub_server::test_missing_and_wrong_proxy_keys_are_rejected",
         "tests.unit.test_forwarding::test_provider_echoing_credential_is_redacted",
         "tests.unit.test_apikey_api::test_rotate_rejects_missing_or_wrong_key",
-        "tests.unit.test_apikey_api::test_invalidate_rejects_missing_or_wrong_key"
+        "tests.unit.test_apikey_api::test_invalidate_rejects_missing_or_wrong_key",
+        "tests.unit.test_master_tokens::test_registration_authentication_and_management_boundary",
+        "tests.unit.test_master_tokens::test_credential_values_cannot_cross_management_and_proxy_surfaces",
+        "tests.unit.test_master_tokens::test_registration_route_is_only_on_the_proxy_surface"
       ]
     },
     {
@@ -40,7 +43,12 @@
         "tests.integration.test_proxy_stub_server::test_model_outside_account_selection_is_not_reachable_over_http",
         "tests.unit.test_account_service::test_authenticate_maps_key_to_account",
         "tests.unit.test_apikey_api::test_rotate_returns_one_time_key_and_invalidates_only_current_key",
-        "tests.unit.test_apikey_api::test_invalidate_removes_only_current_key"
+        "tests.unit.test_apikey_api::test_invalidate_removes_only_current_key",
+        "tests.unit.test_master_tokens::test_master_registers_an_ordinary_key_for_its_own_account",
+        "tests.unit.test_master_tokens::test_registration_rejects_account_and_privilege_overrides",
+        "tests.unit.test_master_tokens::test_store_enforces_one_master_per_account_and_preserves_hash_only_storage",
+        "tests.unit.test_master_tokens::test_service_master_rotation_preserves_metadata_and_registration_role",
+        "tests.unit.test_master_tokens::test_operator_provisions_master_and_rejects_a_second_master"
       ]
     },
     {
@@ -60,17 +68,9 @@
         "tests.unit.test_management_api::test_provider_credential_can_be_set_replaced_and_removed",
         "tests.unit.test_webui::test_full_configuration_flow_smoke",
         "tests.unit.test_webui::test_ui_has_provider_credential_controls",
-        "tests.unit.test_openapi_contract::test_management_operations_exist_in_contract_and_app",
-        "tests.unit.test_token_usage::test_successful_usage_is_reported_per_model_provider_and_token_endpoint",
-        "tests.unit.test_token_usage::test_usage_survives_a_new_app_instance",
-        "tests.unit.test_token_usage::test_model_reset_clears_only_that_model",
-        "tests.unit.test_token_usage::test_provider_reset_clears_all_its_models",
-        "tests.unit.test_token_usage::test_reset_requires_the_management_token",
-        "tests.unit.test_token_usage::test_usage_store_persists_and_reset_is_scoped",
-        "tests.unit.test_token_usage::test_split_listeners_share_the_injected_usage_store",
-        "tests.unit.test_token_usage::test_webui_contains_persistent_usage_labels_and_reset_controls"
+        "tests.unit.test_openapi_contract::test_management_operations_exist_in_contract_and_app"
       ],
-      "external": "Task #0068 browser smoke passed with 10 masked PNG screenshots; Task #0087 browser smoke passed at 375/768/1280px with model reset, provider reset, and restart persistence; hosted pipeline evidence remains separate."
+      "external": "Task #0068 browser smoke passed with 10 masked PNG screenshots; hosted pipeline evidence remains separate."
     },
     {
       "id": "REQ-007",
@@ -80,6 +80,98 @@
         "tests.integration.test_preview_start_stop::test_preview_starts_and_stops_proxy",
         "tests.integration.test_dual_port_serve::test_split_port_serve"
       ]
+    },
+    {
+      "id": "REQ-008",
+      "title": "Bridge providers and token lifecycle",
+      "tests": [
+        "tests.unit.test_bridge_tokens::test_store_keeps_hash_only_and_resolves_plaintext",
+        "tests.unit.test_bridge_tokens::test_cli_bridge_add_shows_token_exactly_once",
+        "tests.unit.test_bridge_server::test_revoked_token_closes_with_4401",
+        "tests.integration.test_bridge_stub_server::test_chat_completion_travels_through_the_bridge",
+        "tests.integration.test_bridge_stub_server::test_revoke_takes_a_live_bridge_offline",
+        "tests.unit.test_bridge_config::test_load_bridge_config_valid",
+        "tests.unit.test_bridge_rotation::test_websocket_rotation_replaces_token_without_changing_provider",
+        "tests.integration.test_bridge_rotation_integration::test_interval_rotation_updates_config_and_reconnects"
+      ],
+      "external": "Windows daemon behavior and hosted pipeline evidence remain separate release checks."
+    },
+    {
+      "id": "REQ-009",
+      "title": "Listener topology and network allowlists",
+      "tests": [
+        "tests.unit.test_bridge_port_configuration::test_bridge_port_defaults_to_proxy_port",
+        "tests.unit.test_bridge_port_configuration::test_equal_port_on_different_hosts_gets_distinct_listeners",
+        "tests.unit.test_network_allowlist::test_disallowed_hostname_is_rejected",
+        "tests.unit.test_network_allowlist::test_websocket_middleware_rejects_disallowed_hostname",
+        "tests.integration.test_dual_port_serve::test_three_distinct_ports_serve",
+        "tests.integration.test_dual_port_serve::test_all_three_surfaces_share_one_port"
+      ]
+    },
+    {
+      "id": "REQ-010",
+      "title": "Model aliases, defaults, and provider-independent routing",
+      "tests": [
+        "tests.unit.test_forwarding::test_alias_resolves_to_its_model",
+        "tests.unit.test_forwarding::test_alias_binding_resolves_an_ambiguous_name",
+        "tests.unit.test_account_service::test_set_selection_stores_default_model",
+        "tests.unit.test_openconfig_export::test_export_uses_the_account_default_model",
+        "tests.unit.test_openconfig_provider_independence::test_export_uses_one_provider_and_provider_independent_identifiers",
+        "tests.unit.test_openconfig_provider_independence::test_client_selector_is_provider_independent_and_legacy_selector_still_matches"
+      ],
+      "external": "OpenCode v2.3.0 end-to-end evidence is archived in Task #0093; hosted pipeline evidence remains separate."
+    },
+    {
+      "id": "REQ-011",
+      "title": "Status, client activity, and persistent token usage",
+      "tests": [
+        "tests.unit.test_status_api::test_status_counts_clients_per_token_endpoint",
+        "tests.unit.test_status_api::test_status_highlights_models_used_by_clients",
+        "tests.unit.test_status_api::test_status_refreshes_when_another_process_changed_the_config",
+        "tests.unit.test_status_api::test_webui_status_has_ux_accessibility_and_mobile_states",
+        "tests.unit.test_token_usage::test_successful_usage_is_reported_per_model_provider_and_token_endpoint",
+        "tests.unit.test_token_usage::test_usage_survives_a_new_app_instance",
+        "tests.unit.test_token_usage::test_extract_token_usage_accepts_buffered_sse_final_usage_chunk",
+        "tests.unit.test_token_usage::test_model_reset_clears_only_that_model",
+        "tests.unit.test_token_usage::test_provider_reset_clears_all_its_models",
+        "tests.unit.test_token_usage::test_reset_requires_the_management_token",
+        "tests.unit.test_token_usage::test_webui_contains_persistent_usage_labels_and_reset_controls"
+      ],
+      "external": "Browser smoke evidence is archived in Tasks #0087 and #0096; authenticated live upstream reproduction remains open in Task #0087."
+    },
+    {
+      "id": "REQ-012",
+      "title": "Client key lifecycle and configuration download",
+      "tests": [
+        "tests.unit.test_apikey_api::test_rotate_returns_one_time_key_and_invalidates_only_current_key",
+        "tests.unit.test_apikey_api::test_invalidate_removes_only_current_key",
+        "tests.unit.test_apikey_cli::test_cli_rotate_updates_requested_opencode_file",
+        "tests.unit.test_download_cli::test_cli_downloads_to_requested_file_with_env_key",
+        "tests.unit.test_download_cli::test_write_openconfig_backs_up_and_replaces_existing_file",
+        "tests.unit.test_master_tokens::test_master_rotation_preserves_registration_capability",
+        "tests.unit.test_master_tokens::test_cli_provisions_and_lists_master_without_key_material"
+      ],
+      "external": "Task #0071 isolated live smoke passed; hosted pipeline evidence remains separate."
+    },
+    {
+      "id": "REQ-013",
+      "title": "OpenCode integration",
+      "tests": [
+        "tests.unit.test_opencode_skill::test_install_skills_copies_both_skills_to_the_global_config",
+        "tests.unit.test_opencode_plugin::test_install_plugin_copies_the_packaged_plugin_without_editing_opencode_json",
+        "tests.unit.test_opencode_plugin::test_plugin_version_matches_roxyllm_version",
+        "tests.unit.test_opencode_plugin::test_packaged_plugin_declares_server_tui_and_rpc_entries"
+      ],
+      "external": "OpenCode v2.3.0 smoke and JavaScript helper tests passed in Task #0073; hosted pipeline evidence remains separate."
+    },
+    {
+      "id": "REQ-014",
+      "title": "Web UI branding",
+      "tests": [
+        "tests.unit.test_webui::test_ui_shows_logo_and_runtime_version",
+        "tests.unit.test_packaging::test_webui_logo_is_included_in_distributions"
+      ],
+      "external": "Task #0094 browser screenshots and archive inspection passed; hosted pipeline evidence remains separate."
     },
     {
       "id": "REQ-100",
@@ -95,7 +187,11 @@
         "tests.unit.test_apikey_api::test_rotate_returns_one_time_key_and_invalidates_only_current_key",
         "tests.unit.test_apikey_cli::test_rotate_api_key_http_error_does_not_leak_key",
         "tests.unit.test_apikey_cli::test_replace_opencode_api_key_changes_only_api_key_values",
-        "tests.unit.test_token_usage::test_reset_requires_the_management_token"
+        "tests.unit.test_token_usage::test_reset_requires_the_management_token",
+        "tests.unit.test_master_tokens::test_proxy_key_master_flag_is_backward_compatible",
+        "tests.unit.test_master_tokens::test_master_registers_an_ordinary_key_for_its_own_account",
+        "tests.unit.test_master_tokens::test_master_does_not_gain_key_listing_or_revocation",
+        "tests.unit.test_master_tokens::test_credential_values_cannot_cross_management_and_proxy_surfaces"
       ],
       "external": "Credential rotation and redaction remediation remains open (Task #0062)."
     },
@@ -111,15 +207,28 @@
       "external": "Green hosted GitHub, GitLab, and Azure results for the exact release commit must be archived separately."
     },
     {
+      "id": "REQ-102",
+      "title": "Cross-platform package and unified CLI",
+      "tests": [
+        "tests.unit.test_packaging::test_console_scripts_install_the_single_roxyllm_cli",
+        "tests.unit.test_packaging::test_wheel_version_matches_runtime_version",
+        "tests.unit.test_packaging::test_source_distribution_manifest_includes_required_files",
+        "tests.unit.test_roxyllm_cli::test_proxy_subcommand_runs_the_management_cli",
+        "tests.unit.test_roxyllm_cli::test_bridge_subcommand_help_runs"
+      ],
+      "external": "Hosted pipeline artifact publication and installation on each supported OS/architecture remain release verification items."
+    },
+    {
       "id": "REQ-200",
       "title": "NIS2 / CRA baseline",
       "tests": [
         "tests.unit.test_security_headers::test_security_headers_on_every_surface",
         "tests.unit.test_security_txt::test_serves_configured_file_on_both_surfaces",
         "tests.unit.test_openapi_contract::test_security_txt_operations_exist_in_contract_and_app",
-        "tests.unit.test_status_api::test_status_never_carries_key_material"
+        "tests.unit.test_status_api::test_status_never_carries_key_material",
+        "tests.unit.test_documentation_routes::test_documentation_routes_are_disabled"
       ],
-      "external": "Current 0.3.3 CRA and cybersecurity checks remain open before publication; Task #0064 records the earlier 0.3.0 assessment."
+      "external": "Current 0.3.4 CRA and cybersecurity checks remain open before publication; Task #0064 records the earlier 0.3.0 assessment."
     }
   ]
 }

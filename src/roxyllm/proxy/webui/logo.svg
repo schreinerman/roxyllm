@@ -1,0 +1,139 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2e1a4d"/>
+      <stop offset="1" stop-color="#140a24"/>
+    </linearGradient>
+    <linearGradient id="hair" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ff6fb0"/>
+      <stop offset="1" stop-color="#e0448c"/>
+    </linearGradient>
+    <linearGradient id="stream" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#45d6ff" stop-opacity="0.25"/>
+      <stop offset="1" stop-color="#45d6ff"/>
+    </linearGradient>
+  </defs>
+
+  <!-- background badge -->
+  <rect x="0" y="0" width="512" height="512" rx="104" fill="url(#bg)"/>
+  <rect x="14" y="14" width="484" height="484" rx="92" fill="none" stroke="#45d6ff" stroke-opacity="0.25" stroke-width="3"/>
+
+  <!-- ===== data streams: IN (left) ===== -->
+  <g stroke="#45d6ff" stroke-width="10" stroke-linecap="round" fill="none">
+    <path d="M 34 168 H 92"/>
+    <path d="M 30 256 H 92"/>
+    <path d="M 34 344 H 92"/>
+  </g>
+  <g fill="#45d6ff">
+    <path d="M 90 154 L 116 168 L 90 182 Z"/>
+    <path d="M 90 242 L 116 256 L 90 270 Z"/>
+    <path d="M 90 330 L 116 344 L 90 358 Z"/>
+  </g>
+  <!-- bits in -->
+  <g font-family="DejaVu Sans Mono, monospace" font-size="26" font-weight="bold" fill="#9ff0ff">
+    <text x="36" y="142">01</text>
+    <text x="34" y="230">10</text>
+    <text x="36" y="392">01</text>
+  </g>
+
+  <!-- ===== data streams: OUT (right) ===== -->
+  <g stroke="#45d6ff" stroke-width="10" stroke-linecap="round" fill="none">
+    <path d="M 402 168 H 448"/>
+    <path d="M 416 256 H 452"/>
+    <path d="M 402 344 H 448"/>
+  </g>
+  <g fill="#45d6ff">
+    <path d="M 446 154 L 472 168 L 446 182 Z"/>
+    <path d="M 450 242 L 476 256 L 450 270 Z"/>
+    <path d="M 446 330 L 472 344 L 446 358 Z"/>
+  </g>
+  <!-- bits out -->
+  <g font-family="DejaVu Sans Mono, monospace" font-size="26" font-weight="bold" fill="#9ff0ff">
+    <text x="410" y="142">10</text>
+    <text x="424" y="230">01</text>
+    <text x="410" y="392">11</text>
+  </g>
+
+  <!-- ===== back hair ===== -->
+  <path fill="url(#hair)" d="
+    M 256 78
+    C 148 78 96 168 100 262
+    C 102 330 112 402 128 452
+    C 143 458 160 456 170 448
+    C 152 392 148 336 152 296
+    L 360 296
+    C 364 336 360 392 342 448
+    C 352 456 369 458 384 452
+    C 400 402 410 330 412 262
+    C 416 168 364 78 256 78 Z"/>
+  <!-- hair shade under side locks -->
+  <path fill="#c93a7c" d="
+    M 152 296 C 148 336 152 392 170 448 C 160 456 143 458 128 452
+    C 121 430 115 402 111 372 C 128 350 143 322 152 296 Z"/>
+  <path fill="#c93a7c" d="
+    M 360 296 C 364 336 360 392 342 448 C 352 456 369 458 384 452
+    C 391 430 397 402 401 372 C 384 350 369 322 360 296 Z"/>
+
+  <!-- ===== face ===== -->
+  <path fill="#ffe4d6" d="
+    M 256 150
+    C 330 150 356 212 353 276
+    C 350 340 312 392 256 392
+    C 200 392 162 340 159 276
+    C 156 212 182 150 256 150 Z"/>
+  <!-- face side shadow -->
+  <path fill="#f6c8b6" d="
+    M 353 276 C 350 340 312 392 256 392
+    C 288 380 316 340 322 292 C 326 250 318 208 300 178
+    C 336 196 355 236 353 276 Z" opacity="0.4"/>
+
+  <!-- ===== eyes ===== -->
+  <g>
+    <ellipse cx="212" cy="292" rx="24" ry="33" fill="#33204d"/>
+    <ellipse cx="300" cy="292" rx="24" ry="33" fill="#33204d"/>
+    <ellipse cx="212" cy="298" rx="24" ry="26" fill="#5a3d85" opacity="0.6"/>
+    <ellipse cx="300" cy="298" rx="24" ry="26" fill="#5a3d85" opacity="0.6"/>
+    <circle cx="204" cy="278" r="9" fill="#ffffff"/>
+    <circle cx="292" cy="278" r="9" fill="#ffffff"/>
+    <circle cx="221" cy="306" r="4.5" fill="#ffffff" opacity="0.9"/>
+    <circle cx="309" cy="306" r="4.5" fill="#ffffff" opacity="0.9"/>
+    <!-- lashes / top line -->
+    <path d="M 186 272 C 194 254 230 252 238 270" stroke="#33204d" stroke-width="7" fill="none" stroke-linecap="round"/>
+    <path d="M 274 270 C 282 252 318 254 326 272" stroke="#33204d" stroke-width="7" fill="none" stroke-linecap="round"/>
+  </g>
+
+  <!-- blush -->
+  <ellipse cx="188" cy="336" rx="17" ry="9" fill="#ff9db8" opacity="0.75"/>
+  <ellipse cx="324" cy="336" rx="17" ry="9" fill="#ff9db8" opacity="0.75"/>
+
+  <!-- nose + smile -->
+  <path d="M 254 322 q 4 6 0 10" stroke="#e8a68f" stroke-width="4" fill="none" stroke-linecap="round"/>
+  <path d="M 240 350 Q 256 364 272 350" stroke="#b3543f" stroke-width="6" fill="none" stroke-linecap="round"/>
+
+  <!-- ===== bangs (fringe) ===== -->
+  <path fill="url(#hair)" d="
+    M 156 268
+    C 146 172 198 122 256 122
+    C 314 122 366 172 356 268
+    C 344 250 334 226 328 200
+    C 320 228 308 252 296 264
+    C 290 240 287 218 286 198
+    C 272 232 254 254 240 264
+    C 234 240 231 216 231 196
+    C 218 226 202 250 190 262
+    C 182 244 176 222 173 202
+    C 166 226 160 250 156 268 Z"/>
+  <!-- hair highlight streaks -->
+  <path d="M 196 150 C 220 132 250 128 268 132" stroke="#ffa7cd" stroke-width="10" fill="none" stroke-linecap="round" opacity="0.8"/>
+  <path d="M 150 210 C 152 186 162 166 176 152" stroke="#ffa7cd" stroke-width="8" fill="none" stroke-linecap="round" opacity="0.6"/>
+
+  <!-- ahoge (manga antenna strand) -->
+  <path d="M 252 122 C 240 92 258 66 288 58 C 272 74 268 96 276 118" fill="#ff6fb0"/>
+
+  <!-- small sparkle accents -->
+  <g fill="#ffd76e">
+    <path d="M 446 70 l 5 14 14 5 -14 5 -5 14 -5 -14 -14 -5 14 -5 Z"/>
+    <path d="M 84 420 l 4 11 11 4 -11 4 -4 11 -4 -11 -11 -4 11 -4 Z"/>
+  </g>
+</svg>

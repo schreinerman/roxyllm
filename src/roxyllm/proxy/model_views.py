@@ -1,10 +1,11 @@
 """Friendly, account-scoped model handles for client listings and exports.
 
 The storage reference ``<provider_id>/<model_id>`` remains the internal
-routing key. Clients receive a separate view with provider display labels
-and globally unique model handles. Aliases are preferred; collisions get a
-numeric suffix instead of silently changing the existing bare-name routing
-rules (Task #0054).
+routing key. Clients receive globally unique model handles below one logical
+``roxyllm`` provider. Aliases are preferred; collisions get a numeric suffix
+instead of silently changing the existing bare-name routing rules
+(Tasks #0054 and #0093). Legacy backend display selectors remain accepted for
+compatibility, but are not exported to clients.
 """
 
 from __future__ import annotations
@@ -16,6 +17,12 @@ from roxyllm.storage.models import Account, ModelInfo, Provider
 
 _INVALID_HANDLE_CHARS = re.compile(r"[/#\x00-\x1f\x7f]")
 
+#: The single logical provider exposed to clients (Task #0093).
+CLIENT_PROVIDER_HANDLE = "roxyllm"
+
+#: Reserved openconfig models-map key for the account default alias (Task #0098).
+DEFAULT_MODEL_HANDLE = "default"
+
 
 @dataclass(frozen=True)
 class ClientModelView:
@@ -26,10 +33,11 @@ class ClientModelView:
     handle: str
     provider_handle: str
     label: str
+    legacy_selector: str
 
     @property
     def selector(self) -> str:
-        """The friendly ``provider/model`` selector used by opencode."""
+        """The provider-independent ``roxyllm/model`` selector for clients."""
         return f"{self.provider_handle}/{self.handle}"
 
 
@@ -64,6 +72,18 @@ def _provider_handles(providers: list[Provider]) -> dict[str, str]:
         handles[provider.id] = handle
         used.add(handle)
     return handles
+
+
+def _client_provider_handle(providers: list[Provider]) -> str:
+    """Allocate the logical client provider without shadowing a raw id.
+
+    Normally every view uses ``roxyllm``. If a backend provider already has
+    that id (or a sanitized form of it), a deterministic suffix keeps full
+    internal references unambiguous (Task #0093).
+    """
+    reserved = {provider.id for provider in providers}
+    reserved.update(_handle(provider.id, "provider") for provider in providers)
+    return _allocate(CLIENT_PROVIDER_HANDLE, reserved, set())
 
 
 def _candidate_names(model: ModelInfo) -> list[str]:
@@ -104,6 +124,10 @@ def _model_handles(account: Account, models: list[ModelInfo]) -> list[str]:
     assigned: dict[int, str] = {}
     for index, model in enumerate(models):
         for name in candidates[index]:
+            # Task #0098: the openconfig export reserves this key for its
+            # default-model alias so it cannot overwrite a concrete model.
+            if name == DEFAULT_MODEL_HANDLE:
+                continue
             bound_target = bindings.get(name)
             if bound_target is not None:
                 usable = bound_target == model.ref and index in owners[name]
@@ -113,7 +137,7 @@ def _model_handles(account: Account, models: list[ModelInfo]) -> list[str]:
                 assigned[index] = name
                 break
 
-    reserved = set(owners)
+    reserved = set(owners) | {DEFAULT_MODEL_HANDLE}
     used = set(assigned.values())
     for index in range(len(models)):
         if index in assigned:
@@ -143,15 +167,17 @@ def client_model_views(
     reachable_providers = list(
         {provider.id: provider for _, provider in reachable}.values()
     )
-    provider_handles = _provider_handles(reachable_providers)
+    legacy_provider_handles = _provider_handles(reachable_providers)
+    client_provider_handle = _client_provider_handle(reachable_providers)
     handles = _model_handles(account, [model for model, _ in reachable])
     views = [
         ClientModelView(
             model=model,
             provider=provider,
             handle=handle,
-            provider_handle=provider_handles[provider.id],
+            provider_handle=client_provider_handle,
             label=_model_label(model),
+            legacy_selector=f"{legacy_provider_handles[provider.id]}/{handle}",
         )
         for (model, provider), handle in zip(reachable, handles, strict=True)
     ]
@@ -182,9 +208,9 @@ def matching_client_models(
     views: list[ClientModelView],
     name: str,
 ) -> list[ClientModelView]:
-    """Match a bare client handle or a friendly provider/model selector."""
+    """Match a bare handle, canonical selector, or legacy backend selector."""
     return [
         view
         for view in views
-        if name == view.handle or name == view.selector
+        if name == view.handle or name == view.selector or name == view.legacy_selector
     ]

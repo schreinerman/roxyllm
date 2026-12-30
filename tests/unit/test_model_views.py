@@ -41,10 +41,11 @@ def test_views_use_friendly_handles_aliases_and_default() -> None:
 
     assert by_ref["raw-a/qwen3"].handle == "coder"
     assert by_ref["raw-a/qwen3"].label == "Qwen 3 (alias: coder)"
-    assert by_ref["raw-a/qwen3"].selector == "Backend A/coder"
+    assert by_ref["raw-a/qwen3"].selector == "roxyllm/coder"
     assert by_ref["raw-b/mistral"].handle == "mistral"
     assert default_client_model(account, views).model.ref == "raw-b/mistral"
     assert matching_client_models(views, "coder") == [by_ref["raw-a/qwen3"]]
+    assert matching_client_models(views, "roxyllm/coder") == [by_ref["raw-a/qwen3"]]
     assert matching_client_models(views, "Backend A/coder") == [by_ref["raw-a/qwen3"]]
     assert all("raw-a" not in view.selector for view in views)
     assert all("raw-b" not in view.selector for view in views)
@@ -102,7 +103,7 @@ def test_account_alias_binding_selects_the_shared_handle() -> None:
     assert [view.model.ref for view in bound] == ["raw-b/mistral"]
 
 
-def test_models_of_one_provider_share_its_friendly_provider_handle() -> None:
+def test_models_share_one_logical_client_provider_and_keep_legacy_selector() -> None:
     provider = _provider("raw-a", "Backend A")
     models = [
         ModelInfo(provider_id="raw-a", model_id="llama3"),
@@ -112,7 +113,11 @@ def test_models_of_one_provider_share_its_friendly_provider_handle() -> None:
 
     views = client_model_views(account, models, [provider])
 
-    assert {view.provider_handle for view in views} == {"Backend A"}
+    assert {view.provider_handle for view in views} == {"roxyllm"}
+    assert {view.legacy_selector for view in views} == {
+        "Backend A/llama3",
+        "Backend A/qwen3",
+    }
 
 
 def test_views_remain_scoped_to_the_account_selection() -> None:

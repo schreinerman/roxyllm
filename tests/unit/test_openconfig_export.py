@@ -13,11 +13,10 @@ criteria of Task #0005:
   provider credentials, other keys, or key material in logs (REQ-100,
   HARD-001, HARD-003).
 
-The shape validation uses the opencode config EXAMPLE of the Task #0001
-description (the schema reference ``https://opencode.ai/config.json``).
-Task #0017: the export additionally carries the V2-native ``providers``
-block (the successor key of the latest opencode schema) - validated by
-the dedicated tests below.
+The shape validation uses the OpenCode V2 config shape (the schema
+reference ``https://opencode.ai/config.json``). Task #0098 requires only
+the V2-native ``providers`` block, matching model handles, and an
+additional ``default`` alias for the account default.
 """
 
 from __future__ import annotations
@@ -37,33 +36,41 @@ from roxyllm.storage.store import ConfigStore, SecretsStore
 
 PROVIDER_CREDENTIAL = "provider-secret-credential-54321"
 
-#: The opencode config example of the Task #0001 description - the shape
-#: every export must match (the $schema points at the opencode config
-#: schema; this example is the in-repo reference for that shape).
+#: The OpenCode V2 config shape every export must match. Map keys are
+#: placeholders; the schema and package values are checked by value.
 OPENCODE_EXAMPLE = {
     "$schema": "https://opencode.ai/config.json",
-    "provider": {
-        "omlx": {
-            "npm": "@ai-sdk/openai-compatible",
-            "name": "oMLX",
-            "options": {
+    "providers": {
+        "roxyllm": {
+            "name": "roxyllm",
+            "package": "@ai-sdk/openai-compatible",
+            "settings": {
                 "baseURL": "http://192.168.1.142:8000/v1",
                 "apiKey": "myapikey",
             },
             "models": {
                 "Qwen4-35B-A3B-oQ8e-mtp": {
+                    "modelID": "Qwen4-35B-A3B-oQ8e-mtp",
                     "name": "Qwen4-35B-A3B-oQ8e-mtp",
-                    "modalities": {
+                    "capabilities": {
                         "input": ["text", "image"],
                         "output": ["text"],
                     },
-                    "attachment": True,
                     "limit": {"context": 262144, "output": 32768},
-                }
+                },
+                "default": {
+                    "modelID": "Qwen4-35B-A3B-oQ8e-mtp",
+                    "name": "default",
+                    "capabilities": {
+                        "input": ["text", "image"],
+                        "output": ["text"],
+                    },
+                    "limit": {"context": 262144, "output": 32768},
+                },
             },
         }
     },
-    "model": "omlx/Qwen4-35B-A3B-oQ8e-mtp",
+    "model": "roxyllm/default",
 }
 
 #: Schema-level constants of the example that must match by value (the
@@ -81,14 +88,14 @@ def assert_matches_shape(example, actual, path: str = "$") -> None:
     placeholders (provider/model ids), so map levels are validated entry
     by entry against the example template instead of by key name. Extra
     keys in ``actual`` are allowed (the schema does not forbid them).
-    Schema-level constants (the $schema URL, the npm package) are checked
-    by value; host names, keys and names are placeholders (type only).
+    Schema-level constants (the $schema URL, the package) are checked by
+    value; host names, keys and names are placeholders (type only).
     """
     if isinstance(example, dict):
         assert isinstance(actual, dict), f"{path}: expected an object"
         for key, value in example.items():
             assert key in actual, f"{path}: missing key '{key}'"
-            if isinstance(value, dict) and key in ("provider", "models"):
+            if isinstance(value, dict) and key in ("providers", "models"):
                 # Map level: keys are ids; validate every entry instead.
                 assert actual[key], f"{path}.{key}: map must not be empty"
                 template = next(iter(value.values()))
@@ -196,34 +203,40 @@ def test_export_rejects_missing_or_wrong_proxy_key(environment) -> None:
 def test_export_matches_the_opencode_example_shape(environment) -> None:
     client, key_a, _, _, provider_a, _ = environment
     document = _export(client, key_a)
-    # Shape validation against the Task #0001 example ...
+    # Shape validation against the OpenCode V2 example ...
     assert_matches_shape(OPENCODE_EXAMPLE, document)
     # ... and the concrete values of this account.
     assert document["$schema"] == "https://opencode.ai/config.json"
-    assert document["model"] == "Backend A/llama3"
-    block = document["provider"]["Backend A"]
-    assert block["npm"] == "@ai-sdk/openai-compatible"
-    assert block["name"] == "Backend A"
-    assert set(block["models"]) == {"llama3"}
+    assert document["model"] == "roxyllm/default"
+    assert "provider" not in document
+    block = document["providers"]["roxyllm"]
+    assert block["package"] == "@ai-sdk/openai-compatible"
+    assert block["name"] == "roxyllm"
+    assert set(block["models"]) == {"llama3", "default"}
 
 
 def test_export_model_parameters_carry_over(environment) -> None:
     client, key_a, _, _, provider_a, _ = environment
-    entry = _export(client, key_a)["provider"]["Backend A"]["models"]["llama3"]
-    assert entry["name"] == "Llama 3 70B"  # display name of the model
-    assert entry["modalities"] == {"input": ["text", "image"], "output": ["text"]}
-    assert entry["attachment"] is True
+    entry = _export(client, key_a)["providers"]["roxyllm"]["models"]["llama3"]
+    assert entry["name"] == "llama3"
+    assert entry["modelID"] == "llama3"
+    assert entry["capabilities"] == {"input": ["text", "image"], "output": ["text"]}
     assert entry["limit"] == {"context": 262144, "output": 32768}
+    # V2 capabilities represent modalities; V1 attachment is not exported.
+    assert "attachment" not in entry
 
 
 def test_export_default_model_is_deterministic_and_reachable(environment) -> None:
     client, key_a, key_b, _, provider_a, provider_b = environment
-    # Account B: all models of provider B, one model -> default is that model.
+    # Account B: all models of provider B, one model -> default aliases mistral.
     document = _export(client, key_b)
-    assert document["model"] == "Backend B/mistral"
-    assert set(document["provider"]) == {"Backend B"}
-    # Account A: only llama3 is reachable -> default is llama3, not qwen3.
-    assert _export(client, key_a)["model"] == "Backend A/llama3"
+    assert document["model"] == "roxyllm/default"
+    assert set(document["providers"]) == {"roxyllm"}
+    assert document["providers"]["roxyllm"]["models"]["default"]["modelID"] == "mistral"
+    # Account A: only llama3 is reachable -> default aliases llama3, not qwen3.
+    document_a = _export(client, key_a)
+    assert document_a["model"] == "roxyllm/default"
+    assert document_a["providers"]["roxyllm"]["models"]["default"]["modelID"] == "llama3"
 
 
 def test_export_uses_the_account_default_model(tmp_path: Path) -> None:
@@ -247,14 +260,19 @@ def test_export_uses_the_account_default_model(tmp_path: Path) -> None:
     key = accounts.create_proxy_key(account.id)
     # Without a default the export stays deterministic (sorted order).
     client = TestClient(create_app(config=config, secrets=secrets))
-    assert _export(client, key)["model"] == "Backend P/llama3"
+    document = _export(client, key)
+    assert document["model"] == "roxyllm/default"
+    assert document["providers"]["roxyllm"]["models"]["default"]["modelID"] == "llama3"
     # The operator picks qwen3 as the account default ...
     accounts.set_selection(account.id, default_model=f"{provider.id}/qwen3")
-    # ... and every client of the account gets it as its default model.
-    assert _export(client, key)["model"] == "Backend P/qwen3"
+    # ... and every client of the account gets it through the default alias.
+    document = _export(client, key)
+    assert document["model"] == "roxyllm/default"
+    assert document["providers"]["roxyllm"]["models"]["default"]["modelID"] == "qwen3"
     # Clearing the default falls back to the sorted order again.
     accounts.set_selection(account.id, default_model=None)
-    assert _export(client, key)["model"] == "Backend P/llama3"
+    document = _export(client, key)
+    assert document["providers"]["roxyllm"]["models"]["default"]["modelID"] == "llama3"
 
 
 def test_export_default_model_never_escapes_the_selection() -> None:
@@ -287,7 +305,8 @@ def test_export_default_model_never_escapes_the_selection() -> None:
         api_key="client-key",
         base_url="http://proxy.example",
     )
-    assert document["model"] == "P/llama3"
+    assert document["model"] == "roxyllm/default"
+    assert document["providers"]["roxyllm"]["models"]["default"]["modelID"] == "llama3"
     # A reachable default wins over the sorted order.
     account.default_model = "p1/qwen3"
     account.model_refs = []
@@ -298,7 +317,8 @@ def test_export_default_model_never_escapes_the_selection() -> None:
         api_key="client-key",
         base_url="http://proxy.example",
     )
-    assert document["model"] == "P/qwen3"
+    assert document["model"] == "roxyllm/default"
+    assert document["providers"]["roxyllm"]["models"]["default"]["modelID"] == "qwen3"
 
 
 # --- REQ-005: proxy baseURL and the client's own key --------------------------------
@@ -306,10 +326,10 @@ def test_export_default_model_never_escapes_the_selection() -> None:
 
 def test_export_base_url_is_the_proxy_not_the_provider(environment) -> None:
     client, key_a, _, _, _, _ = environment
-    block = next(iter(_export(client, key_a)["provider"].values()))
+    block = next(iter(_export(client, key_a)["providers"].values()))
     # TestClient serves at http://testserver; the export must point AT THE
     # PROXY (with /v1), never at an upstream provider URL.
-    assert block["options"]["baseURL"] == "http://testserver/v1"
+    assert block["settings"]["baseURL"] == "http://testserver/v1"
 
 
 def test_export_api_key_is_the_clients_own_key(environment) -> None:
@@ -320,8 +340,8 @@ def test_export_api_key_is_the_clients_own_key(environment) -> None:
         (document_a, key_a, key_b),
         (document_b, key_b, key_a),
     ):
-        for block in document["provider"].values():
-            assert block["options"]["apiKey"] == own_key
+        for block in document["providers"].values():
+            assert block["settings"]["apiKey"] == own_key
         assert other_key not in json.dumps(document)
 
 
@@ -333,12 +353,12 @@ def test_export_is_scoped_to_the_account(environment) -> None:
     document_a = _export(client, key_a)
     # Only the selected provider/model of account A - qwen3 and all of
     # provider B are outside the selection and must not appear at all.
-    assert set(document_a["provider"]) == {"Backend A"}
-    assert set(document_a["provider"]["Backend A"]["models"]) == {"llama3"}
+    assert set(document_a["providers"]) == {"roxyllm"}
+    assert set(document_a["providers"]["roxyllm"]["models"]) == {"llama3", "default"}
     assert "qwen3" not in json.dumps(document_a)
     assert provider_b.id not in json.dumps(document_a)
-    # Account B sees only its own provider.
-    assert set(_export(client, key_b)["provider"]) == {"Backend B"}
+    # Account B sees only its own provider, below the logical roxyllm block.
+    assert set(_export(client, key_b)["providers"]) == {"roxyllm"}
 
 
 def test_export_of_an_account_without_selection_is_empty_but_authenticated(
@@ -348,67 +368,66 @@ def test_export_of_an_account_without_selection_is_empty_but_authenticated(
     document = _export(client, key_empty)
     assert document == {
         "$schema": "https://opencode.ai/config.json",
-        "provider": {},
         "providers": {},
     }
     assert "model" not in document
 
 
-# --- Task #0017: the V2-native "providers" block ------------------------------------
+# --- Task #0098: the V2-only export and default alias --------------------------------
 
 
 def test_export_carries_the_v2_providers_block(environment) -> None:
-    """The export carries BOTH opencode config generations (Task #0017).
-
-    The latest opencode schema deprecates ``provider`` in favour of
-    ``providers``; the export therefore carries the V2 block alongside
-    the legacy one so no opencode version sees an empty provider list.
-    """
+    """The export contains only the V2-native provider structure."""
     client, key_a, _, _, provider_a, _ = environment
     document = _export(client, key_a)
-    assert set(document["providers"]) == {"Backend A"}
-    block = document["providers"]["Backend A"]
+    assert "provider" not in document
+    assert set(document["providers"]) == {"roxyllm"}
+    block = document["providers"]["roxyllm"]
     assert block["package"] == "@ai-sdk/openai-compatible"
-    assert block["name"] == "Backend A"
+    assert block["name"] == "roxyllm"
     assert block["settings"]["baseURL"] == "http://testserver/v1"
     assert block["settings"]["apiKey"] == key_a
-    assert set(block["models"]) == {"llama3"}
+    assert set(block["models"]) == {"llama3", "default"}
 
 
-def test_export_v2_model_entry_carries_full_reference_and_parameters(environment) -> None:
-    client, key_a, _, _, provider_a, _ = environment
-    entry = _export(client, key_a)["providers"]["Backend A"]["models"]["llama3"]
-    # modelID is what opencode sends to the proxy: the FULL reference, so
-    # routing stays unambiguous even with same-named models on several
-    # reachable providers (the ADR-0004 follow-up).
-    assert entry["modelID"] == f"{provider_a.id}/llama3"
-    assert entry["name"] == "Llama 3 70B"
+def test_export_v2_model_entry_carries_client_handle_and_parameters(environment) -> None:
+    client, key_a, _, _, _, _ = environment
+    entry = _export(client, key_a)["providers"]["roxyllm"]["models"]["llama3"]
+    # modelID is what opencode sends to the proxy: the unique bare client
+    # handle, never a raw provider/model reference (Task #0093).
+    assert entry["modelID"] == "llama3"
+    assert entry["name"] == "llama3"
     assert entry["capabilities"] == {"input": ["text", "image"], "output": ["text"]}
     assert entry["limit"] == {"context": 262144, "output": 32768}
     # The V2 model schema has no attachment field - it lives in the V1 block.
     assert "attachment" not in entry
 
 
-def test_export_v2_block_mirrors_the_legacy_block(environment) -> None:
+def test_export_has_no_legacy_block_and_default_aliases_the_concrete_handle(
+    environment,
+) -> None:
     client, key_a, key_b, _, provider_a, provider_b = environment
     for key in (key_a, key_b):
         document = _export(client, key)
-        assert set(document["provider"]) == set(document["providers"])
-        for provider_id, block in document["provider"].items():
-            block_v2 = document["providers"][provider_id]
-            assert set(block["models"]) == set(block_v2["models"])
-            assert block["name"] == block_v2["name"]
-            assert block["options"]["baseURL"] == block_v2["settings"]["baseURL"]
-            assert block["options"]["apiKey"] == block_v2["settings"]["apiKey"]
+        assert "provider" not in document
+        assert set(document) == {"$schema", "providers", "model"}
+        block = document["providers"]["roxyllm"]
+        default_entry = block["models"]["default"]
+        concrete_handles = set(block["models"]) - {"default"}
+        assert default_entry["name"] == "default"
+        assert default_entry["modelID"] in concrete_handles
+        assert document["model"] == "roxyllm/default"
 
 
 def test_export_v2_default_model_is_a_valid_handle(environment) -> None:
-    """The default ``model`` entry references the V2 map key (the handle)."""
+    """The root default references the V2 default alias and its concrete target."""
     client, key_a, _, _, provider_a, _ = environment
     document = _export(client, key_a)
     provider_id, _, model_id = document["model"].partition("/")
     assert provider_id in document["providers"]
-    assert model_id in document["providers"][provider_id]["models"]
+    assert model_id == "default"
+    default_entry = document["providers"][provider_id]["models"][model_id]
+    assert default_entry["modelID"] in document["providers"][provider_id]["models"]
 
 
 # --- REQ-100 / HARD-001 / HARD-003: nothing secret leaks ----------------------------

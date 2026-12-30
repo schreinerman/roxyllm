@@ -45,18 +45,18 @@ Raw evidence: `/workspace/project/agent-memory/tasks/logs/0064/`.
 
 ## 4. Risk summary
 
-The existing CVSS-scored register contains R-001 through R-010. Its previous distribution is retained without re-scoring in this task:
+The CVSS-scored register originally contained R-001 through R-010. Task #0099 adds R-011 for compromise of an account master token (ADR-0011). The current distribution is:
 
 | Severity | Count | IDs |
 |----------|------:|-----|
 | Critical | 0 | - |
 | High | 0 | - |
-| Medium | 4 | R-002, R-004, R-006, R-009 |
+| Medium | 5 | R-002, R-004, R-006, R-009, R-011 |
 | Low | 5 | R-001, R-003, R-005, R-007, R-010 |
 
 Seven additional static-review observations, S-001 through S-007, are recorded in `risk-register.md` and `/workspace/project/agent-memory/tasks/logs/0064/static-review.md`. They are **unscored and not exploit-verified** and require owner triage. They are not included in the distribution above.
 
-The Task #0079 architecture refresh does not re-score the existing register; the listener and deployment review is recorded in `risk-register.md`.
+The Task #0079 architecture refresh does not re-score the existing register; the listener and deployment review is recorded in `risk-register.md`. Task #0099 records the new master-token trust boundary and R-011 mitigations without changing the earlier evidence or claiming hosted verification.
 
 No new exploit-verified Critical or High finding was established by this local scan set. That statement is not a release approval: exact-release scope, hosted pipelines, DAST/pentest, compose builds, artifact signing, and the unsigned DoC remain open.
 
@@ -69,6 +69,7 @@ Requirement-by-requirement status and evidence are in `annex1-justification.md`.
 - Task #0079 adds configurable listener placement and optional network allowlists. These controls limit exposure, but the `0.0.0.0` default and empty allow-all lists require deployment review; a dedicated bridge listener must be published unless shared. This refresh does not assign a new CVSS score or make a legal compliance determination.
 - DAST/pentest, hosted pipeline verification, compose builds, artifact signing, and the DoC remain open.
 - Existing accepted risks for rate limiting and persistent audit logging remain documented; this run did not newly accept them.
+- Task #0099 adds the account master-token registration boundary. R-011 records the residual compromise risk; the management API remains operator-token-only and the new proxy operation is master-only and account-bound.
 
 ## 6. Vulnerability handling process
 

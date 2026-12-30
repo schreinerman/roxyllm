@@ -71,6 +71,13 @@ these conventions in Task #0005 (openconfig export) and later tasks.
   prints it once and warns; it is never logged, listed, or stored.
 - Operator-supplied keys use `--key-stdin` / `--key-env VAR` (same
   pattern as provider credentials - never argv).
+- Task #0099/ADR-0011: proxy-only `POST /v1/keys` requires
+  `require_master_session`; missing/invalid credentials answer 401 and an
+  ordinary key answers 403 before body validation. Only an optional label is
+  accepted (extra fields forbidden); the account is derived server-side and
+  the operation always creates an ordinary key. The response delivers plaintext
+  once with `Cache-Control: no-store`. Masters cannot mint masters, list/revoke
+  keys, or access `/api/v1/*`; rotation preserves `is_master`.
 - `ConfigStore.update_account` replaces an account record WITHOUT
   cascading key deletion (`remove_account` cascades - do not use it to
   update a selection).

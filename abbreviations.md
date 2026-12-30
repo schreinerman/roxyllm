@@ -107,7 +107,7 @@
 | SIEM | Security Information and Event Management | CRA product classes (doc/security/) |
 | SPDX | Software Package Data Exchange |  |
 | SQL | Structured Query Language |  |
-| SSE | Server-Sent Events | not used (buffered forwarding, no streaming) |
+| SSE | Server-Sent Events | buffered provider usage responses (Task #0087) |
 | SSH | Secure Shell | rejected bridge option in ADR-0003 |
 | SSO | Single Sign-On | LiteLLM Enterprise comparison (Task #0090) |
 | SSRF | Server-Side Request Forgery |  |

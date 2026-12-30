@@ -53,9 +53,11 @@ MANAGEMENT_CALLS = (
     ("get", "/api/v1/keys", None),
     ("post", "/api/v1/keys", {"account_id": "ghost"}),
     ("delete", "/api/v1/keys/ghost", None),
+    ("post", "/api/v1/keys/ghost/rotate", None),
     ("get", "/api/v1/bridges", None),
     ("post", "/api/v1/bridges", {"label": "X"}),
     ("delete", "/api/v1/bridges/ghost", None),
+    ("post", "/api/v1/bridges/ghost/rotate", None),
 )
 
 
